@@ -130,6 +130,13 @@ normal distribution. Any factorization $L^top L = Q$ gives a linear map $F(y) = 
 that transforms the distribution of $y$ into a standard normal. 
 By restricting $L$ to be lower triangular with a positive diagonal, the choice becomes 
 unique, and $L^top L = Q$ is the (reversed) Cholesky factorization of $Q$. 
+If $Q$ is dense, however, then $L$ will have $d (d-1) \/ 2$ nonzero values, which, for 
+sufficiently large models, is too many entries for it to be computationally efficient
+to use at each MCMC draw.
+But for most posterior distributions over parameter spaces induced by Bayesian models, 
+the majority of entries $Q_(i j)$ are in fact exactly zero due to the model's graphical structure.
+We show how to construct a triangular preconditioner that is as sparse as possible. In
+the Gaussian case, this corresponds to the Cholesky factor. 
 
 We write $L = D (I - B)$ with $D$ positive diagonal and
 $B$ strictly lower triangular. Then we can read off $F^(-1)(y) = D (I - B) (y -
@@ -142,7 +149,7 @@ $
 $
 
 Note that each successive transformation of $y_i$ is a linear combination of previous entries.
-Recall $F_i$ transforms $y_i$ so that $F^(-1)_i (y)_i tilde cal(N) (0, 1)$. Thus $B_(i j)$ is the 
+Recall $F_i$ transforms $y_i$ so that $F^(-1)_i (y)_i tilde cal(N) (0, 1)$. Thus $B_(i j)$ can be interpreted as a 
 coefficient in the regression
 $
 y_i = Sigma_(j<i) B_(i j) y_j + epsilon_i, epsilon tilde cal(N)(0,1)
@@ -159,7 +166,7 @@ imply that $y_i perp y_j | y_(< i)$. The former is a weaker condition. As we wil
 see in a moment, this means
 that entries $B_(i j)$ can be nonzero even when $Q_(i j) = 0$.
 
-Thus obtaining the Cholesky factor is an iterative process of marginalizing out the variables.
+Cholesky factorization amounts to an iterative process of marginalizing out the variables.
 To get from the joint distribution of $y$ to the marginal distribution of $y_(-d)$, we integrate out the last parameter
 $y_d$. The precision of this marginal is the $d-1 times d-1$ Schur complement of $y_d$ in $Q$:
 $
@@ -179,17 +186,14 @@ edges from $y_i$ to $y_(< i)$ in its associated graph connect its parents:
 $
   P(i) = {j < i : (i, j) in E(G) union "fill"}.
 $
-where _fill_ is the set of edges absent from $E(G)$ but present in the resulting graph. This is exactly the symbolic phase of a
+where _fill_ is the set of edges absent from $E(G)$ but present in the resulting graph. 
+This process is exactly what is known as the _symbolic_ phase of a
 sparse Cholesky factorisation: $L$ is the Cholesky factor of $Q$ with the
-parameters eliminated from last to first, and its extra nonzeros are the usual
-fill-in.
+parameters eliminated from last to first, and its extra nonzeros are the fill.
 
 = Choosing the order
 
-If $Q$ is dense, then $B_(i j)$ will have $d (d-1) \/ 2$ nonzero values. In 
-sufficiently large models, this is too many entries for it to be computationally efficient
-to use at each MCMC draw. But let us 
-consider the case in which it is sparse.
+Let us consider the case in which $Q$ is sparse.
 While a fixed $Q$ has a unique $L$, there is no necessary 
 ordering of the parameter vector $y$ we must abide by. 
 This permits us to seek a permutation $P$ such that $P Q P^T$ has a more sparse $L$ corresponding to it. Another way to think 
@@ -232,19 +236,19 @@ and we have $k (k-1) \/ 2$ extra non-zero entries in $L$.
 
 The goal is to find a factorization which minimizes the amount of conditioning required.
 This task is optimized by a well-developed theory of sparse Cholesky factorizations.
-This example motivates the principle that parameters that 
-interact with many others in the precision matrix should come early. Hierarchical scale
+This example motivates the principle that parameters that interact with many others 
+in the precision matrix should come early. Hierarchical scale
 parameters are the typical example. We use standard fill-reducing orderings in
 nutpie, METIS or AMD, applied to the reversed order. For instance, in the centered
-eight schools model, each $theta_j$ is connected to $mu$ and $log tau$, and $mu$ to
+Eight Schools model, each $theta_j$ is connected to $mu$ and $log tau$, and $mu$ to
 $log tau$. With the order $log tau, mu, theta_1, dots, theta_8$ there is no fill
 at all: $P(mu) = {log tau}$ and $P(theta_j) = {log tau, mu}$.
 
-The order also decides how sequential the map is. The inverse $F^(-1)$ is always
-fully parallelizable across variables, but in evaluating $F$ itself, only variables whose
-parents are already known can be computed together. The _level_ of a parameter
+The order also determines how sequential the map $F$ is. The inverse $F^(-1)$ is always
+fully parallelizable across variables, but in evaluating $F$ itself, the computation of $F(y_i)$ 
+requires the values of $F(y_(P(i)))$. The _level_ of a parameter
 is the length of its longest chain of parents, and the number of levels is the
-parallel depth of evaluating $F$. Eight schools has three.
+parallel depth of evaluating $F$. The Eight Schools model has three.
 
 We will later see that the order has further consequences in the non-linear
 case, where it can also influence how complex the non-linear maps are. For this
@@ -254,18 +258,17 @@ fill-in.
 
 = Nonlinear triangular maps
 
-So far everything was Gaussian, and the map was linear. Triangular transport
-maps @ramgraber2026friendlyintroductiontriangulartransport generalize this
+In the Gaussian example, the triangular map is the Cholesky factor of the precision matrix.
+Triangular transport maps @ramgraber2026friendlyintroductiontriangulartransport generalize this
 construction to arbitrary (within reason) posteriors and nonlinear maps.
 
-In sufficiently large models, dense Q is too many entries for it to be computationally efficient
-to use a triangular map at each draw. But for most posterior distributions 
-over parameter spaces induced by Bayesian models, the majority of entries $Q_(i j)$ 
-are in fact exactly zero due to the model's graphical structure.
+Motivated by the sparse Cholesky factorization literature, nutpie's triangular transport feature
+uses the structural sparsity of the Hessian to derive a parameter ordering for the nonlinear triangular map 
+which requires the least number of map parameters.
 
-Instead of the sparsity pattern of the precision matrix, we now use the
-structural sparsity of the Hessian. Two nodes in the graph $G$ are connected, if
-the Hessian of $log p_cal(T)$ has a nonzero entry anywhere in parameter space.
+For most posterior distributions over parameter spaces in Bayesian models, 
+the majority of parameters are in fact conditionally independent due to the model's graphical structure.
+Two nodes in the graph $G$ are connected if the Hessian of $log p_cal(T)$ has a nonzero entry anywhere in parameter space.
 This is exactly the Markov network of the model. The concept of fill also
 transfers directly @3291125.3309628.
 
