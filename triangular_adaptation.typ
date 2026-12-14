@@ -246,20 +246,11 @@ and we have $k (k-1) \/ 2$ extra non-zero entries in $L$.
 ) <fig:fill>
 ]
 
-The goal is to find a factorization which minimizes the amount of conditioning required.
-This example motivates the principle that parameters that interact with many others 
-in the precision matrix should come early in the factorization.
-
-We will later see that the order has further consequences in the non-linear
-case, where it can also influence how complex the non-linear maps are. For this
-reason, `nutpie` supports overrides, that allow users to force important
-hyperparameters to come first in the elimination order, even if it increases
-fill-in.
 
 = Nonlinear triangular maps
 
-The Cholesky factor of the precision matrix of a Gaussian is a triangular 
-map which preconditions the distribution to have covariance $I$. Triangular 
+The Cholesky factor of the precision matrix of a Gaussian is a lower-triangular 
+linear function which preconditions the distribution to have covariance $I$. Triangular 
 transport maps @ramgraber2026friendlyintroductiontriangulartransport generalize this
 construction to arbitrary (within reason) posteriors and nonlinear maps. A triangular
 map is one of the form
@@ -269,26 +260,33 @@ $
 For any absolutely continuous posterior with a given variable
 order, there is exactly one such transformation which maps to a standard normal 
 distribution, when $S_i$ is monotone increasing in its first argument.
+Clearly, the number of parameters in the map is a function of $Sigma_i |P(i)|$.
 Similarly to how a Gaussian distribution can be represented as a graph with edges representing nonzero entries
 in its precision matrix, probabilistic Bayesian models have an inherent graphical structure.
 Two nodes in a graphical model are connected if the Hessian of $log p_cal(T)$ has a 
 nonzero entry anywhere in parameter space. This is exactly the Markov network of the model. The concept of fill also
-transfers directly @3291125.3309628. 
+transfers directly. (@3291125.3309628)
 
-Hierarchical scale parameters are a typical example. In the centered
+Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature
+uses the structural sparsity of the Hessian to derive a parameter ordering for the 
+nonlinear triangular map which requires the least number of triangular map parameters.
+The sparsity pattern is determined from the Hessians at four randomly sampled points before
+any sampling.  
+We use standard fill-reducing orderings, METIS or AMD, applied to the reversed order.
+
+Our star-graph example above motivates the principle that parameters that interact with 
+many others should come early in the factorization. Hierarchical scale parameters are a typical example. In the centered
 Eight Schools model, each $theta_j$ is connected to $mu$ and $log tau$, and $mu$ to
 $log tau$. With the order $log tau, mu, theta_1, dots, theta_8$ there is no fill
 at all: $P(mu) = {log tau}$ and $P(theta_j) = {log tau, mu}$.
 
-Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature
-uses this structural sparsity of the Hessian to derive a parameter ordering for the 
-nonlinear triangular map which requires the least number of triangular map parameters.
-The sparsity is determined based on the Hessians at four randomly sampled points before
-any sampling.  
-We use standard fill-reducing orderings, METIS or AMD, applied to the reversed order.
+We will later see that the order has further consequences in the non-linear
+case, where it can also influence how complex the non-linear maps are. For this
+reason, `nutpie` supports overrides, that allow users to force important
+hyperparameters to come first in the elimination order, even if it increases
+fill-in.
 
-
-The order also determines how sequential the map $F$ is. The inverse $F^(-1)$ is always
+The parameter order also determines how sequential the map $F$ is. The inverse $F^(-1)$ is always
 fully parallelizable across variables, but in evaluating $F$ itself, the computation of $F(y_i)$ 
 requires the values of $F(y_(P(i)))$. The _level_ of a parameter
 is the length of its longest chain of parents, and the number of levels is the
@@ -315,17 +313,14 @@ $
   placement: auto,
 ) <fig:slices>
 ]
-Depending on the type of transformer we're using, $T$ will be parametrized differently. We will use 
-$pi_i$ to refer to the parameters of the transformer acting on $y_i$. In the linear case, the transformer is 
-an inverse affine map, and the conditioner is a linear function of the parents:
-$
-  T_"aff" (y; m, s) = "Affine"(e^s, m)^(-1)(y) = e^(-s) (y - m), \
-  C(i, y_P(i)) = (m_i, s_i) = (mu_i + sum_(j in P(i)) b_(i j) (y_j - mu_j), -log d_i).
-$
 
-In the following, we assume several conditioners $C_k$ whose outputs add
-together to give the transformer coefficients,
-$pi_i = sum_k C_k (i, y_P(i))$.
+= Choosing the transformer and conditioner
+
+We can control how expressive the preconditioner is by making choices about
+the transformer and the conditioner.
+
+Depending on the type of transformer we're using, $T$ will be parametrized differently. We will use 
+$pi_i$ to refer to the parameters of the transformer acting on $y_i$. 
 
 #[
 #show figure.caption: set text(size: 8pt)
@@ -339,46 +334,61 @@ $pi_i = sum_k C_k (i, y_P(i))$.
   placement: auto,
 ) <fig:conditioner>
 ]
-= Choosing the transformer and conditioner
 
-We can control how expressive the preconditioner is by making choices about
-the transformer and the conditioner.
+We support four transformers: affine, and three extensions from the sinh-arcsinh
+family: (`sas`, `asymmetric_sas`, `tangent_sas`). With a
+conditioner that is expressive enough, affine can already capture a lot of
+structure, but long or asymmetric tails are often a problem. The sinh-arcsinh family adds
+skewness and tail-weight coefficients. Each transformer keeps a location parameter $m$ and
+a scale parameter, $s$. In the affine case, the transformer is 
+an inverse affine map, and the conditioner is a linear function of the parents:
+$
+  T_"aff" (y; m, s) = "Affine"(e^s, m)^(-1)(y) = e^(-s) (y - m), \
+  C(i, y_P(i)) = (m_i, s_i) = (mu_i + sum_(j in P(i)) B_(i j) (y_j - mu_j), -log d_i).
+$
 
-We support four transformers: The simplest is to just stick with affine. With a
-conditioner that is expressive enough, this can already capture a lot of
-structure, but long or asymmetric tails are often a problem. We extend it with
-the sinh-arcsinh family (`sas`, `asymmetric_sas`, `tangent_sas`), which adds
-skewness and tail-weight coefficients. Each transformer keeps a location and
-a scale parameter.
+Here the coefficients $B$ are the entries of the reversed-order Cholesky factor.
+In the following, we assume several conditioners $C_k$ whose outputs add
+together to give the transformer coefficients,
+$pi_i = sum_k C_k (i, y_P(i))$.
 
 A single `sas` layer is a smooth, monotone map built by applying `asinh`,
 affinely changing its output, and applying `sinh` again. In the generative
 direction, from an adapted value $x$ to a target value $y$, it is
 $
-  T_"sas" (y; pi) := T(y; m, s, alpha, beta, nu) = m + 2 s / gamma sinh(gamma "asinh"((x - nu) / 2) + 2 log delta), \
+  T_"sas" (x; pi) := T(y; m, s, alpha, beta, nu) = m + 2 s / gamma sinh(gamma "asinh"((x - nu) / 2) + 2 log delta), \
   gamma = exp("asinh"(alpha)), quad delta = exp("asinh"(beta)), quad
   s = exp(kappa "asinh"(sigma / kappa)).
 $
 Here $m$ and $nu$ are output and input shifts, $s$ is a positive scale, $gamma$
 controls tail weight, and $delta$ controls skewness. $kappa$ is a fixed hyperparameter 
 that prevents exponential blowup of the scale for large inputs. By
-default, $kappa = 3$. $T_"sas"$ is monotone in $y$, and setting all coefficients to zero gives 
-the identity, $T(y) = y$. Stacking `sas` layers composes these monotone shape changes. 
+default, $kappa = 3$. $T_"sas"$ is monotone in $x$, and setting all parameters 
+to zero gives $T_"sas" (x) = x$. Stacking `sas` layers composes these monotone shape changes. 
 
 `asymmetric_sas` allows different tail-weight parameters on either side of a center, while `tangent_sas`
 uses an alternative centered parameterization of skew and tail weight.
 
-The conditioner $C$ computes $pi_i$ as a function of $y_P(i)$. $C$ 
-can take three forms: it can be a constant, it can be a linear function of $y_P(i)$, or it can be 
-a small Multi-Layer Perceptron (MLP). The linear function can be split into a location skip and a scale
-skip, which are linear functions of the parents that add to the location parameters $m$ and the 
-log-scale coefficients $s$, respectively.
+The conditioner $C$ computes $pi_i$ as a function of $y_i$ and $y_P(i)$. $C$ is a sum of 
+three terms: a constant, a linear function of $y_P(i)$, and a small 
+Multi-Layer Perceptron (MLP). The linear function can be split into location and scale "skip" layers,
+which bypass the MLP to directly add linear functions of $P(i)$ to $m_i$ and $s_i$, respectively.
+See @fig:conditioner.
 
-All the pieces have their own ridge penalties, and the MLPs start with outputs
-close to zero. The first fits of a new flow only use the sparse linear part, and
+All learned parameters of the conditioners are regularized towards zero via their own 
+ridge penalties added to the loss function, which we describe in the following section.
+
+@seyboldt2026preconditioninghamiltonianmontecarlo discusses the so-called "Chicken-and-Egg" 
+problem of preconditioning MCMC. A good preconditioner requires good draws, and good draws require
+a good preconditioner. Similarly, the number of draws required to fit a preconditioner scales
+with the complexity of the preconditioner. We deal with this problem in a similar "bootstrapping"
+method as is used for the chicken and egg problem. We begin with a simple preconditioner, use this
+to get some reasonable draws, and gradually increase the complexity.
+The MLPs start with outputs close to zero. The first fits of a new flow fit only the sparse 
+linear components of the conditioner, and
 later fits add the rest, starting from the identity in those directions.
 
-= Optimisation
+= Optimization
 
 Finding a stable way to optimize these maps was the main challenge of this
 method.
@@ -401,7 +411,7 @@ $
 $
 
 
-The parameters of the conditioners in $F$ can be optimized with first order
+The parameters of the conditioners in $F$ can be optimized with first-order
 methods like Adam or L-BFGS, but they often tend to stall long before attaining a
 good minimum. But we can make more use of the problem structure: on the adapted
 space we have the metric of the standard normal, which we also use to define the

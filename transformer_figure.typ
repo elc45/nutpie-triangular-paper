@@ -112,7 +112,7 @@
   mark-scale: 80%,
 
   node((0, 1), $y_(P(i))$, stroke: none, name: <par>),
-  node((1, 0), [location skip \ #text(size: 0.85em)[$sum_j b_(i j) y_j$]], name: <loc>),
+  node((1, 0), [location skip \ #text(size: 0.85em)[$sum_j B_(i j) y_j$]], name: <loc>),
   node((1, 1), [scale skip \ #text(size: 0.85em)[$sum_j s_(i j) y_j$]], name: <scale>),
   node((1, 2), [MLP \ #text(size: 0.85em)[width `nn_width`]], name: <mlp>),
   node((2, 1), $plus.o$, stroke: none, inset: 2pt, name: <sum>),
