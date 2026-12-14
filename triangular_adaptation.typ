@@ -105,7 +105,7 @@ Based on this objective, our previous paper developed three different classes of
 affine preconditioners: diagonal, dense and low-rank plus diagonal.
 Generalizations that use nonlinear transformations seem straightforward at
 first: We simply replace the linear transformation by a normalizing flow like
-for instance a coupling flow. While this does work to some extent (nutpie has
+for instance a coupling flow. While this does work to some extent (`nutpie` has
 had an implementation since ??) we ran into practical issues quickly. As the
 flow becomes more flexible, we need more and more warmup draws to fit it
 reasonably. To make these ideas more scalable, we use model specific
@@ -154,9 +154,11 @@ coefficient in the regression
 $
 y_i = Sigma_(j<i) B_(i j) y_j + epsilon_i, epsilon tilde cal(N)(0,1)
 $
-If $B_(i j) != 0$, then we say that the 
-parameter $y_j$ is a _parent_ of parameter $y_i$. These are the variables which affect the conditional
-distribution $p(y_i|y_(<i))$. We denote the set of parents of $y_i$ as
+
+Where $B_(i j)$ is zero, $y_j$ does not affect the conditional distribution $p(y_i|y_(<i))$. 
+Specifically, $p(y_i|y_(<i)) = p(y_i|(y_(<i) without y_j)).$ If $B_(i j) != 0$, 
+then we say that the parameter $y_j$ is a _parent_ of parameter $y_i$. We denote 
+the set of parents of $y_i$ as
 $
   P(i) := {j < i : B_(i j) != 0}.
 $
@@ -186,35 +188,39 @@ edges from $y_i$ to $y_(< i)$ in its associated graph connect its parents:
 $
   P(i) = {j < i : (i, j) in E(G) union "fill"}.
 $
-where _fill_ is the set of edges absent from $E(G)$ but present in the resulting graph. 
+where _fill_ is the set of new edges introduced during the successive marginalization process. 
 This process is exactly what is known as the _symbolic_ phase of a
 sparse Cholesky factorisation: $L$ is the Cholesky factor of $Q$ with the
-parameters eliminated from last to first, and its extra nonzeros are the fill.
+parameters eliminated from last to first, and the extra nonzeros at $B_(i j)$ where 
+$Q_(i j) = 0$ correspond to the fill.
 
 = Choosing the order
 
 Let us consider the case in which $Q$ is sparse.
-While a fixed $Q$ has a unique $L$, there is no necessary 
-ordering of the parameter vector $y$ we must abide by. 
-This permits us to seek a permutation $P$ such that $P Q P^T$ has a more sparse $L$ corresponding to it. Another way to think 
-about the possible permutations is to think about the different ways to
-factorize our multivariate Gaussian distribution. The full joint distribution is
+While a fixed $Q$ has a unique $L$, the joint distribution of $y$ is invariant
+to the ordering of its constituent parameters. This permits us to seek 
+a permutation $P$ such that $P Q P^T$ has a more sparse $L$ corresponding to it. 
+This task is optimized by a well-developed theory of sparse Cholesky factorizations.
+
+Another way to conceptualize the problem is to consider the different ways to
+factorize our multivariate Gaussian distribution
 $
 p(y_0,y_1,dots,y_d) = p(y_i)p(y_j|y_i)p(y_k|y_j,y_i)...p(y_l|y_(-l))
 $ 
-for any permutation of $1:d$ we'd like. These permutations correspond to the
-different Cholesky factorizations of $P Q P^T$ for different values of $P$. 
-The number of nonzero values in the resulting $B$ is heavily dependent upon the 
-choice of ordering of this factorization.
+for any assignment of $y_i, y_j, ...$. Each factorization corresponds to the
+Cholesky factorization of $P Q P^T$, for different values of $P$. 
 
-A star-shaped graph is the simplest illustration of this phenomenon. Consider a "hub" node 
+The number of nonzero values in the resulting $B$ is heavily dependent upon the 
+choice of ordering of this factorization. A Gaussian whose precision is represented 
+by a star-shaped graph is the simplest 
+illustration of this phenomenon. This graph consists of a "hub" node 
 $h$ that is connected to "leaf" nodes $ell_1, dots, ell_k$, which are not connected to each 
-other. If $h$ comes first, we factorize the joint distribution as 
+other. If we factorize the joint distribution as 
 $
-p(h)p(ell_1 | h) dots p(ell_k | h).
+p(h)p(ell_1 | h) dots p(ell_k | h),
 $
-Each consecutive multiplicand is conditioned on only one element. If $h$ comes last, on the other hand,
-it is integrated out first. This connects all
+each consecutive multiplicand is conditioned on only one element, $h$. 
+If $h$ comes last, on the other hand, it is integrated out first. This connects all
 the leaves with each other and we get something like
 $
 p(ell_1)p(ell_2 | ell_1) dots p(ell_k | ell_(1 : k-1))p(h | ell_(1:k)).
@@ -235,11 +241,10 @@ and we have $k (k-1) \/ 2$ extra non-zero entries in $L$.
 ) <fig:fill>
 
 The goal is to find a factorization which minimizes the amount of conditioning required.
-This task is optimized by a well-developed theory of sparse Cholesky factorizations.
 This example motivates the principle that parameters that interact with many others 
-in the precision matrix should come early. Hierarchical scale
+in the precision matrix should come early in the factorization. Hierarchical scale
 parameters are the typical example. We use standard fill-reducing orderings in
-nutpie, METIS or AMD, applied to the reversed order. For instance, in the centered
+`nutpie`, METIS or AMD, applied to the reversed order. For instance, in the centered
 Eight Schools model, each $theta_j$ is connected to $mu$ and $log tau$, and $mu$ to
 $log tau$. With the order $log tau, mu, theta_1, dots, theta_8$ there is no fill
 at all: $P(mu) = {log tau}$ and $P(theta_j) = {log tau, mu}$.
@@ -252,7 +257,7 @@ parallel depth of evaluating $F$. The Eight Schools model has three.
 
 We will later see that the order has further consequences in the non-linear
 case, where it can also influence how complex the non-linear maps are. For this
-reason, nutpie supports overrides, that allow users to force important
+reason, `nutpie` supports overrides, that allow users to force important
 hyperparameters to come first in the elimination order, even if it increases
 fill-in.
 
@@ -262,7 +267,7 @@ In the Gaussian example, the triangular map is the Cholesky factor of the precis
 Triangular transport maps @ramgraber2026friendlyintroductiontriangulartransport generalize this
 construction to arbitrary (within reason) posteriors and nonlinear maps.
 
-Motivated by the sparse Cholesky factorization literature, nutpie's triangular transport feature
+Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature
 uses the structural sparsity of the Hessian to derive a parameter ordering for the nonlinear triangular map 
 which requires the least number of map parameters.
 
@@ -441,7 +446,7 @@ the spatial distance between points that correspond to parameters.
 
 = Evaluation (llm written)
 
-We compare the triangular flow adaptation (`flow`) with nutpie's default
+We compare the triangular flow adaptation (`flow`) with `nutpie`'s default
 diagonal mass matrix adaptation (`diag`) on 24 models with 3 to 2907
 parameters: 23 from posteriordb and a stochastic volatility model written in
 PyMC. Most of them are the models we excluded from the evaluation of the linear
