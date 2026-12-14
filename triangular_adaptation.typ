@@ -12,6 +12,20 @@
 
 #set math.equation(numbering: "(1)")
 
+#show ref: it => {
+  let eq = math.equation
+  let el = it.element
+  // Only modify references to equations
+  if el != none and el.func() == eq {
+    link(el.location(), numbering(
+      el.numbering,
+      ..counter(eq).at(el.location())
+    ))
+  } else {
+    it
+  }
+}
+
 #import "split_figure.typ": split-figure
 #import "transformer_figure.typ": slice-figure, conditioner-diagram
 #import "fill_figure.typ": fill-figure
@@ -133,11 +147,7 @@ normal distribution. Any factorization $L^top L = Q$ gives a linear map $F(y) = 
 that transforms the distribution of $y$ into a standard normal. 
 By restricting $L$ to be lower triangular with a positive diagonal, the choice becomes 
 unique, and $L^top L = Q$ is the (reversed) Cholesky factorization of $Q$. 
-If $Q$ is dense, however, then $L$ will have $d (d-1) \/ 2$ nonzero values, which, for 
-sufficiently large models, is too many entries for it to be computationally efficient
-to use at each MCMC draw.
-But for most posterior distributions over parameter spaces induced by Bayesian models, 
-the majority of entries $Q_(i j)$ are in fact exactly zero due to the model's graphical structure.
+
 We show how to construct a triangular preconditioner that is as sparse as possible. In
 the Gaussian case, this corresponds to the Cholesky factor. 
 
@@ -171,7 +181,7 @@ imply that $y_i perp y_j | y_(< i)$. The former is a weaker condition. As we wil
 see in a moment, this means
 that entries $B_(i j)$ can be nonzero even when $Q_(i j) = 0$.
 
-Cholesky factorization amounts to an iterative process of marginalizing out the variables.
+Cholesky factorization here amounts to an iterative process of marginalizing out the variables.
 To get from the joint distribution of $y$ to the marginal distribution of $y_(-d)$, we integrate out the last parameter
 $y_d$. The precision of this marginal is the $d-1 times d-1$ Schur complement of $y_d$ in $Q$:
 $
@@ -199,7 +209,9 @@ $Q_(i j) = 0$ correspond to the fill.
 
 = Choosing the order
 
-Let us consider the case in which $Q$ is sparse.
+If $Q$ is dense, then $L$ will have $d (d-1) \/ 2$ nonzero values, which, for 
+sufficiently large models, is too many entries for it to be computationally efficient
+to use at each MCMC draw. But let us consider the case in which $Q$ is sparse.
 While a fixed $Q$ has a unique $L$, the joint distribution of $y$ is invariant
 to the ordering of its constituent parameters. This permits us to seek 
 a permutation $P$ such that $P Q P^T$ has a more sparse $L$ corresponding to it. 
@@ -249,7 +261,7 @@ and we have $k (k-1) \/ 2$ extra non-zero entries in $L$.
 
 = Nonlinear triangular maps
 
-The Cholesky factor of the precision matrix of a Gaussian is a lower-triangular 
+We showed that the Cholesky factor of the precision matrix of a Gaussian is a lower-triangular 
 linear function which preconditions the distribution to have covariance $I$. Triangular 
 transport maps @ramgraber2026friendlyintroductiontriangulartransport generalize this
 construction to arbitrary (within reason) posteriors and nonlinear maps. A triangular
@@ -328,7 +340,7 @@ $pi_i$ to refer to the parameters of the transformer acting on $y_i$.
   conditioner-diagram,
   caption: [
     The conditioner computes the transformer coefficients $pi_i$ of row $i$ as a sum of
-    constants, a location skip (only $m_i$), a scale skip (only $ell_i$) and an MLP (all
+    constants, a location skip (only $m_i$), a scale skip (only $s_i$) and an MLP (all
     coefficients). The transformer then maps $y_i$ to $x_i$.
   ],
   placement: auto,
@@ -398,9 +410,10 @@ $beta^((k))$, and we want to fit the map $F_theta$ to minimize the estimate of
 the Fisher divergence
 $
   hat(D)_F (p_cal(A) \| q) =
-  1 / N sum_k norm(alpha^((k)) + x^((k)))^2
-  = 1 / N sum_k norm(r^((k)))^2,
-  quad r^((k)) = alpha^((k)) + x^((k)),
+  1 / N sum_k norm(r^((k)))^2
+  := 1 / N sum_k norm(alpha^((k)) + x^((k)))^2,
+  quad
+  x^((k)) = F^(-1)(y^((k)))
 $
 where
 $
@@ -408,7 +421,7 @@ $
   = J_F (x)^top (beta^((k)) - g^((k))),
   quad
   g = partial_y log abs(det J_(F^(-1))(y^((k))))
-$
+$ <scores>
 
 
 The parameters of the conditioners in $F$ can be optimized with first-order
@@ -416,14 +429,18 @@ methods like Adam or L-BFGS, but they often tend to stall long before attaining 
 good minimum. But we can make more use of the problem structure: on the adapted
 space we have the metric of the standard normal, which we also use to define the
 Hamiltonian. The pullback of that to the parameters of $F$ gives us a natural
-metric on the parameter space. Since our objective is a non-linear least squares
-problem, the Gauss–Newton approximation of the Hessian is exactly that metric.
-This motivates the use of Levenberg–Marquardt to make use of second order
-information. Even for moderate problem sizes, the full Gauss–Newton matrix is
-too large to store, so we use conjugate gradients to solve the linear system in
-each step. The Gauss-Newton matrix has a natural block structure, where all
+metric on the parameter space. Since ours is a non-linear least squares
+problem, the Gauss–Newton approximation of the Hessian, $H_("GN") := J^T J$, is exactly that metric. 
+This motivates the use of the Levenberg–Marquardt (LM) algorithm to make use of 
+second-order information. At each step, LM solves the linear system 
+$
+(J^T J + lambda I) delta = -J^T r
+$
+for $delta$, and sets $theta <- theta + delta$. Even for moderate problem sizes, $H_("GN")$ is
+too large to store, so we use conjugate gradients to solve this system.
+$H_("GN")$ has a natural block structure, where all
 parameters that belong to the conditioners of one posterior variable form a
-block. The blocks are small enough to store, and we use them as a preconditioner
+block. The blocks are small enough to store, and we use them as block-Jacobi preconditioners
 for the conjugate gradient solve.
 
 = Implementation
@@ -441,15 +458,15 @@ To speed up the optimization we also made use of several ideas. The cost and
 parallelizability of $F$ depends heavily on the direction of evaluation:
 $F^(-1)$ (i.e., the map from the target space to the adapted space) can be
 evaluated fully in parallel. $F$ is at least partially sequential in nature. The
-evaluation of the residuals involves both directions: We need to map the
-posterior draws from the target space to the adapted space, and apply the
-transposed jacobian of $F$ to the scores. To avoid the full cost of the
-evaluation of $F$, we compute the sparse jacobian $J_(F^(-1))$ during the pass
+evaluation of the residuals involves both directions: to evaluate @scores we need to map the
+posterior draws from $cal(T)$ to $cal(A)$, and apply the
+transposed Jacobian of $F$ to the scores. To avoid the full cost of the
+evaluation of $F$, we compute the sparse Jacobian $J_(F^(-1))$ during the pass
 through $F^(-1)$. Since $J_F = J_(F^(-1))^(-1)$, the backward pass then only
 needs to solve a sparse triangular linear system, which is much faster than a
 full $F$ evaluation.
 
-We then need vector jacobian products and jacobian vector products of this
+We then need vector Jacobian products and Jacobian vector products of this
 residual evaluation. In addition, we need the diagonal blocks of the full
 Gauss-Newton matrix.
 

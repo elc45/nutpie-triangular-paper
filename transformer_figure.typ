@@ -9,24 +9,31 @@
 #import "@preview/fletcher:0.5.8" as fletcher: diagram, node, edge
 
 // The map is defined analytically, the target density is its pullback of N(0, I).
-// Row 1: x_1 = y_1. Row 2: sinh-arcsinh transformer, with
+// Row 1: x_1 = y_1. Row 2: sas transformer with pi = (m, s, alpha, beta, nu) as in the text:
 //   location m(y_1) = 0.5 (y_1^2 - 1)  (nonlinear conditioner, banana),
-//   log-scale l(y_1) = 0.35 y_1        (scale skip, funnel),
-//   skewness eps = 0.4, tail weight delta = 1.
-#let cond(y1) = (m: 0.5 * (y1 * y1 - 1), l: 0.35 * y1, eps: 0.4, delta: 1.0)
+//   scale s(y_1) = exp(0.35 y_1)       (scale skip, funnel),
+//   tail weight alpha = 0, skewness beta = 0.2, input shift nu = 0.
+#let cond(y1) = (m: 0.5 * (y1 * y1 - 1), s: calc.exp(0.35 * y1), alpha: 0.0, beta: 0.2, nu: 0.0)
 
 #let asinh(v) = calc.ln(v + calc.sqrt(v * v + 1))
 #let sinh(v) = (calc.exp(v) - calc.exp(-v)) / 2
 #let cosh(v) = (calc.exp(v) + calc.exp(-v)) / 2
 
-// Transformer T(y; pi) and its derivative in y.
+// The inverse of the text's T_sas, from y to x, and its derivative in y:
+//   x = nu + 2 sinh(u / gamma),  u = asinh(gamma (y - m) / (2 s)) - 2 log delta.
+#let sas-parts(y, pi) = {
+  let gamma = calc.exp(asinh(pi.alpha))
+  let delta = calc.exp(asinh(pi.beta))
+  let w = gamma * (y - pi.m) / (2 * pi.s)
+  (gamma: gamma, w: w, u: asinh(w) - 2 * calc.ln(delta))
+}
 #let transformer(y, pi) = {
-  let z = calc.exp(-pi.l) * (y - pi.m)
-  sinh(pi.delta * asinh(z) - pi.eps)
+  let p = sas-parts(y, pi)
+  pi.nu + 2 * sinh(p.u / p.gamma)
 }
 #let transformer-dy(y, pi) = {
-  let z = calc.exp(-pi.l) * (y - pi.m)
-  cosh(pi.delta * asinh(z) - pi.eps) * pi.delta / calc.sqrt(1 + z * z) * calc.exp(-pi.l)
+  let p = sas-parts(y, pi)
+  cosh(p.u / p.gamma) / (pi.s * calc.sqrt(1 + p.w * p.w))
 }
 
 #let normal-pdf(v) = calc.exp(-v * v / 2) / calc.sqrt(2 * calc.pi)
@@ -113,11 +120,11 @@
 
   node((0, 1), $y_(P(i))$, stroke: none, name: <par>),
   node((1, 0), [location skip \ #text(size: 0.85em)[$sum_j B_(i j) y_j$]], name: <loc>),
-  node((1, 1), [scale skip \ #text(size: 0.85em)[$sum_j s_(i j) y_j$]], name: <scale>),
+  node((1, 1), [scale skip \ #text(size: 0.85em)[$sum_j A_(i j) y_j$]], name: <scale>),
   node((1, 2), [MLP \ #text(size: 0.85em)[width `nn_width`]], name: <mlp>),
   node((2, 1), $plus.o$, stroke: none, inset: 2pt, name: <sum>),
   node((2, -0.5), [constants], stroke: none, name: <const>),
-  node((3, 1), $pi_i = (m_i, ell_i, epsilon_i, delta_i)$, stroke: none, name: <pi>),
+  node((3, 1), $pi_i = (m_i, s_i, alpha_i, beta_i, nu_i)$, stroke: none, name: <pi>),
   node((4, 1), [transformer \ #text(size: 0.85em)[$T(dot; pi_i)$]], name: <T>),
   node((4, -0.5), $y_i$, stroke: none, name: <yi>),
   node((5, 1), $x_i$, stroke: none, name: <xi>),
@@ -126,7 +133,7 @@
   edge(<par>, <scale>, "-|>"),
   edge(<par>, <mlp>, "-|>"),
   edge(<loc>, <sum>, "-|>", $m_i$, label-side: left),
-  edge(<scale>, <sum>, "-|>", $ell_i$, label-side: left, label-pos: 0.4),
+  edge(<scale>, <sum>, "-|>", $s_i$, label-side: left, label-pos: 0.4),
   edge(<mlp>, <sum>, "-|>", [all], label-side: right),
   edge(<const>, <sum>, "-|>"),
   edge(<sum>, <pi>, "-|>"),
