@@ -86,6 +86,8 @@ score, which is available for free in HMC. With it, we are not bound by the
 Fisher-Rao lower bound, and can even get exact estimates in special cases, as we
 show in our previous paper @seyboldt2026preconditioninghamiltonianmontecarlo.
 
+#[
+#show figure.caption: set text(size: 8pt)
 #figure(
   split-figure,
   caption: [
@@ -100,6 +102,7 @@ show in our previous paper @seyboldt2026preconditioninghamiltonianmontecarlo.
   ],
   placement: auto,
 ) <fig:split>
+]
 
 Based on this objective, our previous paper developed three different classes of
 affine preconditioners: diagonal, dense and low-rank plus diagonal.
@@ -210,7 +213,7 @@ $
 for any assignment of $y_i, y_j, ...$. Each factorization corresponds to the
 Cholesky factorization of $P Q P^T$, for different values of $P$. 
 
-The number of nonzero values in the resulting $B$ is heavily dependent upon the 
+The number of nonzero values in the resulting lower-triangular matrix is heavily dependent upon the 
 choice of ordering of this factorization. A Gaussian whose precision is represented 
 by a star-shaped graph is the simplest 
 illustration of this phenomenon. This graph consists of a "hub" node 
@@ -229,6 +232,8 @@ $
 Here, a leaf $ell_j$ has all earlier leaves as parents,
 and we have $k (k-1) \/ 2$ extra non-zero entries in $L$.
 
+#[
+#show figure.caption: set text(size: 8pt)
 #figure(
   fill-figure,
   caption: [
@@ -239,21 +244,11 @@ and we have $k (k-1) \/ 2$ extra non-zero entries in $L$.
   ],
   placement: auto,
 ) <fig:fill>
+]
 
 The goal is to find a factorization which minimizes the amount of conditioning required.
 This example motivates the principle that parameters that interact with many others 
-in the precision matrix should come early in the factorization. Hierarchical scale
-parameters are the typical example. We use standard fill-reducing orderings in
-`nutpie`, METIS or AMD, applied to the reversed order. For instance, in the centered
-Eight Schools model, each $theta_j$ is connected to $mu$ and $log tau$, and $mu$ to
-$log tau$. With the order $log tau, mu, theta_1, dots, theta_8$ there is no fill
-at all: $P(mu) = {log tau}$ and $P(theta_j) = {log tau, mu}$.
-
-The order also determines how sequential the map $F$ is. The inverse $F^(-1)$ is always
-fully parallelizable across variables, but in evaluating $F$ itself, the computation of $F(y_i)$ 
-requires the values of $F(y_(P(i)))$. The _level_ of a parameter
-is the length of its longest chain of parents, and the number of levels is the
-parallel depth of evaluating $F$. The Eight Schools model has three.
+in the precision matrix should come early in the factorization.
 
 We will later see that the order has further consequences in the non-linear
 case, where it can also influence how complex the non-linear maps are. For this
@@ -263,33 +258,51 @@ fill-in.
 
 = Nonlinear triangular maps
 
-In the Gaussian example, the triangular map is the Cholesky factor of the precision matrix.
-Triangular transport maps @ramgraber2026friendlyintroductiontriangulartransport generalize this
-construction to arbitrary (within reason) posteriors and nonlinear maps.
+The Cholesky factor of the precision matrix of a Gaussian is a triangular 
+map which preconditions the distribution to have covariance $I$. Triangular 
+transport maps @ramgraber2026friendlyintroductiontriangulartransport generalize this
+construction to arbitrary (within reason) posteriors and nonlinear maps. A triangular
+map is one of the form
+$
+  F^(-1)(y) = (S_1 (y_1, y_P(1)), dots, S_d (y_d, y_P(d))).
+$
+For any absolutely continuous posterior with a given variable
+order, there is exactly one such transformation which maps to a standard normal 
+distribution, when $S_i$ is monotone increasing in its first argument.
+Similarly to how a Gaussian distribution can be represented as a graph with edges representing nonzero entries
+in its precision matrix, probabilistic Bayesian models have an inherent graphical structure.
+Two nodes in a graphical model are connected if the Hessian of $log p_cal(T)$ has a 
+nonzero entry anywhere in parameter space. This is exactly the Markov network of the model. The concept of fill also
+transfers directly @3291125.3309628. 
+
+Hierarchical scale parameters are a typical example. In the centered
+Eight Schools model, each $theta_j$ is connected to $mu$ and $log tau$, and $mu$ to
+$log tau$. With the order $log tau, mu, theta_1, dots, theta_8$ there is no fill
+at all: $P(mu) = {log tau}$ and $P(theta_j) = {log tau, mu}$.
 
 Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature
-uses the structural sparsity of the Hessian to derive a parameter ordering for the nonlinear triangular map 
-which requires the least number of map parameters.
+uses this structural sparsity of the Hessian to derive a parameter ordering for the 
+nonlinear triangular map which requires the least number of triangular map parameters.
+The sparsity is determined based on the Hessians at four randomly sampled points before
+any sampling.  
+We use standard fill-reducing orderings, METIS or AMD, applied to the reversed order.
 
-For most posterior distributions over parameter spaces in Bayesian models, 
-the majority of parameters are in fact conditionally independent due to the model's graphical structure.
-Two nodes in the graph $G$ are connected if the Hessian of $log p_cal(T)$ has a nonzero entry anywhere in parameter space.
-This is exactly the Markov network of the model. The concept of fill also
-transfers directly @3291125.3309628.
 
-For any absolutely continuous posterior with a given variable order there is
-exactly one transformation
-$
-  F^(-1)(y) = (S_1 (y_1, y_P(1)), dots, S_d (y_d, y_P(d)))
-$
-that transforms it into a standard normal distribution (todo ref), where $S_i$ is
-monotone increasing in its first argument. We split $S_i$ into two parts: a
+The order also determines how sequential the map $F$ is. The inverse $F^(-1)$ is always
+fully parallelizable across variables, but in evaluating $F$ itself, the computation of $F(y_i)$ 
+requires the values of $F(y_(P(i)))$. The _level_ of a parameter
+is the length of its longest chain of parents, and the number of levels is the
+parallel depth of evaluating $F$. The Eight Schools model has three.
+
+We split $S_i$ into two parts: a
 scalar monotone function $T$, which we call the _transformer_, and a conditioner
 $C$ that computes the coefficients of $T$ from the parents:
 $
   S_i (y_i, y_P(i)) = T(y_i; C (i, y_P(i))).
 $
 
+#[
+#show figure.caption: set text(size: 8pt)
 #figure(
   slice-figure,
   caption: [
@@ -301,7 +314,7 @@ $
   ],
   placement: auto,
 ) <fig:slices>
-
+]
 Depending on the type of transformer we're using, $T$ will be parametrized differently. We will use 
 $pi_i$ to refer to the parameters of the transformer acting on $y_i$. In the linear case, the transformer is 
 an inverse affine map, and the conditioner is a linear function of the parents:
@@ -314,6 +327,8 @@ In the following, we assume several conditioners $C_k$ whose outputs add
 together to give the transformer coefficients,
 $pi_i = sum_k C_k (i, y_P(i))$.
 
+#[
+#show figure.caption: set text(size: 8pt)
 #figure(
   conditioner-diagram,
   caption: [
@@ -323,7 +338,7 @@ $pi_i = sum_k C_k (i, y_P(i))$.
   ],
   placement: auto,
 ) <fig:conditioner>
-
+]
 = Choosing the transformer and conditioner
 
 We can control how expressive the preconditioner is by making choices about
