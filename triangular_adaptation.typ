@@ -30,93 +30,17 @@
 #import "transformer_figure.typ": slice-figure, conditioner-diagram
 #import "fill_figure.typ": fill-figure
 #import "bench_figure.typ": bench-figure
+#import "eight-schools.typ": eight-schools-model
+#import "eight-schools-expanded.typ": eight-schools-markov
 
 #let inner(x, y) = $lr(angle.l #x, #y angle.r)$
 
 #title("Triangular transport adaptation in nutpie")
 
-In previous work @seyboldt2026preconditioninghamiltonianmontecarlo we showed how
+In previous work @seyboldt2026preconditioninghamiltonianmontecarlo, we showed how
 minimizing a Fisher divergence can lead to improved linear preconditioners for
 Hamiltonian Monte Carlo (HMC) sampling. In this paper we generalize this to
 non-linear triangular maps.
-
-Instead of sampling the posterior $p_cal(T)$ on the target space $cal(T) =
-bb(R)^d$ directly, we pick a diffeomorphism $F: cal(A) -> cal(T)$ and run HMC on
-the adapted space $cal(A) = RR^d$, where the density is
-$
-  p_cal(A)(x; F) = p_cal(T)(F(x)) abs(det J_F (x)).
-$
-
-Running HMC with the identity metric on $p_cal(A)$ is the same thing as running
-HMC on $cal(T)$ with the metric pushed forward by $F$ (Appendix B of the paper),
-so choosing $F$ is choosing a position-independent mass matrix -- a flat
-Riemannian metric.
-
-If the adapted distribution $p_cal(A)$ is close to a standard normal $q =
-cal(N)(0, I)$, it makes sense to modify the leapfrog step to take advantage of
-this. Instead of splitting the Hamiltonian $H = K(p) + V(q)$, we split it into the
-Hamiltonian $H = H_q + H_(q p)$, where $H_q$ is the Hamiltonian of the standard
-normal distribution $q$, and $H_(q p)$ is a correction to recover $H$:
-$
-  H_q (x, rho) = 1/2 norm(x)^2 + 1/2 norm(rho)^2, quad
-  H_(q p) (x, rho) = -log ((p_cal(A)(x)) / q(x)).
-$
-
-A leapfrog scheme with this split makes a half-step in the exact flow of $H_q$,
-which is just a rotation, then a momentum kick along $nabla log (p_cal(A) / q)$, 
-and then another half-step in the exact flow of $H_q$:
-$
-  Phi_epsilon = Phi^(H_q)_(epsilon \/ 2) compose Phi^(H_(q p))_epsilon compose Phi^(H_q)_(epsilon \/ 2).
-$
-The closer the adapted distribution is to a standard normal, the
-smaller the gradient step $Phi^(H_(q p))_epsilon$ becomes, and the more accurate the integrator is. The
-Fisher divergence
-$
-  D_F (p_cal(A) \| q) = integral norm(partial_x log((p_cal(A)(x)) / q(x)))^2 p_cal(A)(x) dif x  = integral norm(partial_x log p_cal(A)(x) + x)^2 p_cal(A)(x) dif x
-$
-is exactly the expected squared norm of the momentum kick $nabla log (p_cal(A) / q)$. This makes it a natural
-measure of how close the adapted distribution is to a standard normal. As $D_F (p_cal(A) \| q)$
-approaches zero, the integration error vanishes and the leapfrog step
-becomes exact, irrespective of the step size or the dimension of the space. At
-that point one leapfrog with step size $pi / 2$ gives us an independent posterior
-draw.
-
-We use this objective during warmup of the sampler: we start with a simple
-preconditioning function $F$, and use it to produce a couple of posterior draws.
-We then fit $F$ to minimize the Fisher divergence of the adapted distribution,
-with those draws and their scores. We then use the new $F$ to produce more
-draws, and repeat the process. After warmup the preconditioner is fixed.
-
-Compared to minimizing KL divergence, which is the usual approach in mass matrix
-adaptation and variational inference, this has several advantages: it keeps the
-adapted distribution smoother, because it uses derivative information. We can
-also estimate it directly, without a missing constant, so that the estimated
-values are interpretable. Since we use the forward Fisher divergence, and
-compare to a standard normal, it also dominates the KL divergence: $D_F
-(p_cal(A) \| q) \/ 2 >= "KL" (p_cal(A), \| q)$ under mild regularity conditions
-on $p$. And last, we can use more information per draw. With the KL divergence
-we only use the draw in isolation, while the Fisher divergence also uses the
-score, which is available for free in HMC. With it, we are not bound by the
-Fisher-Rao lower bound, and can even get exact estimates in special cases, as we
-show in our previous paper @seyboldt2026preconditioninghamiltonianmontecarlo.
-
-#[
-#show figure.caption: set text(size: 8pt)
-#figure(
-  split-figure,
-  caption: [
-    Four leapfrog steps ($epsilon = 0.9$) on a slightly non-normal 2d density
-    $p_cal(A)$ (solid contours; dashed: $q = cal(N)(0, I)$), from the same start
-    ($bullet$) and initial momentum. Coloured lines are the position updates,
-    arrows the momentum kicks (drawn at half scale), and the dotted line the
-    exact trajectory, ending at $times$. Left: the usual split, with straight
-    drifts and kicks along the full score. Right: exact rotations under $q$ and
-    kicks along $partial_x log (p_cal(A) \/ q)$ only, which are much smaller and
-    stay close to the exact trajectory.
-  ],
-  placement: auto,
-) <fig:split>
-]
 
 Based on this objective, our previous paper developed three different classes of
 affine preconditioners: diagonal, dense and low-rank plus diagonal.
@@ -159,7 +83,7 @@ $
   F^(-1)_i (y) = "Affine"(sigma_i, nu_i)^(-1)(y_i), quad
   sigma_i = D_i^(-1), quad
   nu_i = mu_i + sum_(j < i) B_(i j) (y_j - mu_j).
-$
+$<eq:affine-map>
 
 Note that each successive transformation of $y_i$ is a linear combination of previous entries.
 Recall $F_i$ transforms $y_i$ so that $F^(-1)_i (y)_i tilde cal(N) (0, 1)$. Thus $B_(i j)$ can be interpreted as a 
@@ -174,7 +98,7 @@ then we say that the parameter $y_j$ is a _parent_ of parameter $y_i$. We denote
 the set of parents of $y_i$ as
 $
   P(i) := {j < i : B_(i j) != 0}.
-$
+$<def:parents>
 
 Note that $Q_(i j) = 0$ implies $y_i perp y_j | y_(-i j)$, but it does _not_
 imply that $y_i perp y_j | y_(< i)$. The former is a weaker condition. As we will
@@ -261,23 +185,31 @@ and we have $k (k-1) \/ 2$ extra non-zero entries in $L$.
 
 = Nonlinear triangular maps
 
-We showed that the Cholesky factor of the precision matrix of a Gaussian is a lower-triangular 
-linear function which preconditions the distribution to have covariance $I$. Triangular 
+We showed that the reverse-order Cholesky factor of the precision matrix of a Gaussian is a lower-triangular 
+linear function which preconditions it to have covariance $I$. Triangular 
 transport maps @ramgraber2026friendlyintroductiontriangulartransport generalize this
 construction to arbitrary (within reason) posteriors and nonlinear maps. A triangular
 map is one of the form
 $
-  F^(-1)(y) = (S_1 (y_1, y_P(1)), dots, S_d (y_d, y_P(d))).
+  F^(-1)(y) = (S_1 (y_1, y_P(1)), dots, S_d (y_d, y_P(d))),
 $
+where $P(i)$ are a set of indices $j < i$. The reverse Cholesky factor is the map 
+where $y_(P(i))$ are the parents $P(i)$ as defined in @def:parents, and $S_i$ is the map in @eq:affine-map.
 For any absolutely continuous posterior with a given variable
 order, there is exactly one such transformation which maps to a standard normal 
 distribution, when $S_i$ is monotone increasing in its first argument.
 Clearly, the number of parameters in the map is a function of $Sigma_i |P(i)|$.
-Similarly to how a Gaussian distribution can be represented as a graph with edges representing nonzero entries
-in its precision matrix, probabilistic Bayesian models have an inherent graphical structure.
-Two nodes in a graphical model are connected if the Hessian of $log p_cal(T)$ has a 
-nonzero entry anywhere in parameter space. This is exactly the Markov network of the model. The concept of fill also
-transfers directly. (@3291125.3309628)
+
+Similarly, the graph $G$ we used to represent multivariate Gaussian distributions in the 
+previous section also has a generalization to any probabilistic Bayesian model, 
+in what is known as the _Markov network_ of the model. The nodes of this graph 
+are the parameters, and two edges are connected if they are conditionally dependent.
+The graph $G$ we presented in the previous section was the Markov network of the multivariate Gaussian distribution.
+The sparsity pattern of the Hessian corresponds exactly to the Markov network; if an entry $(i, j)$ in the Hessian 
+of $log p_cal(T)$ has a nonzero entry anywhere in parameter space, then variables 
+$y_i$ and $y_j$ in the Markov network must be connected. The concept of fill also
+transfers directly: these are the edges that are added to the graph through the process of 
+successive marginalization. (@3291125.3309628)
 
 Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature
 uses the structural sparsity of the Hessian to derive a parameter ordering for the 
@@ -287,10 +219,11 @@ any sampling.
 We use standard fill-reducing orderings, METIS or AMD, applied to the reversed order.
 
 Our star-graph example above motivates the principle that parameters that interact with 
-many others should come early in the factorization. Hierarchical scale parameters are a typical example. In the centered
-Eight Schools model, each $theta_j$ is connected to $mu$ and $log tau$, and $mu$ to
-$log tau$. With the order $log tau, mu, theta_1, dots, theta_8$ there is no fill
-at all: $P(mu) = {log tau}$ and $P(theta_j) = {log tau, mu}$.
+many others should come early in the factorization. Hierarchical scale parameters are a 
+typical example. In the Markov blanket of the famous centered Eight Schools model, 
+each $theta_j$ is connected to $mu$ and $log tau$, and $mu$ to
+$log tau$ (@fig:eight-schools). Thus with the order $log tau, mu, theta_1, dots, theta_8$ 
+there is no fill at all: $P(mu) = {log tau}$ and $P(theta_j) = {log tau, mu}$.
 
 We will later see that the order has further consequences in the non-linear
 case, where it can also influence how complex the non-linear maps are. For this
@@ -303,6 +236,18 @@ fully parallelizable across variables, but in evaluating $F$ itself, the computa
 requires the values of $F(y_(P(i)))$. The _level_ of a parameter
 is the length of its longest chain of parents, and the number of levels is the
 parallel depth of evaluating $F$. The Eight Schools model has three.
+
+#[
+#show figure.caption: set text(size: 8pt)
+#figure(
+  eight-schools-model,
+  caption: [
+    The Eight-Schools model. Left: the Directed Acyclic Graph (DAG). Middle: The Markov Blanket.
+    Right: The probabilistic model
+  ],
+  placement: auto,
+) <fig:eight-schools>
+]
 
 We split $S_i$ into two parts: a
 scalar monotone function $T$, which we call the _transformer_, and a conditioner
@@ -385,9 +330,7 @@ The conditioner $C$ computes $pi_i$ as a function of $y_i$ and $y_P(i)$. $C$ is 
 three terms: a constant, a linear function of $y_P(i)$, and a small 
 Multi-Layer Perceptron (MLP). The linear function can be split into location and scale "skip" layers,
 which bypass the MLP to directly add linear functions of $P(i)$ to $m_i$ and $s_i$, respectively.
-See @fig:conditioner.
-
-All learned parameters of the conditioners are regularized towards zero via their own 
+See @fig:conditioner. All learned parameters of the conditioners are regularized towards zero via their own 
 ridge penalties added to the loss function, which we describe in the following section.
 
 @seyboldt2026preconditioninghamiltonianmontecarlo discusses the so-called "Chicken-and-Egg" 
@@ -578,5 +521,83 @@ todo: which models differ from the excluded set of the previous paper; number
 of posterior draws; does wall time include JAX compilation for the stochastic
 volatility model?
 
+= A modified Hamiltonian
+Instead of sampling the posterior $p_cal(T)$ on the target space $cal(T) =
+bb(R)^d$ directly, we pick a diffeomorphism $F: cal(A) -> cal(T)$ and run HMC on
+the adapted space $cal(A) = RR^d$, where the density is
+$
+  p_cal(A)(x; F) = p_cal(T)(F(x)) abs(det J_F (x)).
+$
+
+Running HMC with the identity metric on $p_cal(A)$ is the same thing as running
+HMC on $cal(T)$ with the metric pushed forward by $F$ (Appendix B of the paper),
+so choosing $F$ is choosing a position-independent mass matrix -- a flat
+Riemannian metric.
+
+If the adapted distribution $p_cal(A)$ is close to a standard normal $q =
+cal(N)(0, I)$, it makes sense to modify the leapfrog step to take advantage of
+this. Instead of splitting the Hamiltonian $H = K(p) + V(q)$, we split it into the
+Hamiltonian $H = H_q + H_(q p)$, where $H_q$ is the Hamiltonian of the standard
+normal distribution $q$, and $H_(q p)$ is a correction to recover $H$:
+$
+  H_q (x, rho) = 1/2 norm(x)^2 + 1/2 norm(rho)^2, quad
+  H_(q p) (x, rho) = -log ((p_cal(A)(x)) / q(x)).
+$
+
+A leapfrog scheme with this split makes a half-step in the exact flow of $H_q$,
+which is just a rotation, then a momentum kick along $nabla log (p_cal(A) / q)$, 
+and then another half-step in the exact flow of $H_q$:
+$
+  Phi_epsilon = Phi^(H_q)_(epsilon \/ 2) compose Phi^(H_(q p))_epsilon compose Phi^(H_q)_(epsilon \/ 2).
+$
+The closer the adapted distribution is to a standard normal, the
+smaller the gradient step $Phi^(H_(q p))_epsilon$ becomes, and the more accurate the integrator is. The
+Fisher divergence
+$
+  D_F (p_cal(A) \| q) = integral norm(partial_x log((p_cal(A)(x)) / q(x)))^2 p_cal(A)(x) dif x  = integral norm(partial_x log p_cal(A)(x) + x)^2 p_cal(A)(x) dif x
+$
+is exactly the expected squared norm of the momentum kick $nabla log (p_cal(A) / q)$. This makes it a natural
+measure of how close the adapted distribution is to a standard normal. As $D_F (p_cal(A) \| q)$
+approaches zero, the integration error vanishes and the leapfrog step
+becomes exact, irrespective of the step size or the dimension of the space. At
+that point one leapfrog with step size $pi / 2$ gives us an independent posterior
+draw.
+
+We use this objective during warmup of the sampler: we start with a simple
+preconditioning function $F$, and use it to produce a couple of posterior draws.
+We then fit $F$ to minimize the Fisher divergence of the adapted distribution,
+with those draws and their scores. We then use the new $F$ to produce more
+draws, and repeat the process. After warmup the preconditioner is fixed.
+
+Compared to minimizing KL divergence, which is the usual approach in mass matrix
+adaptation and variational inference, this has several advantages: it keeps the
+adapted distribution smoother, because it uses derivative information. We can
+also estimate it directly, without a missing constant, so that the estimated
+values are interpretable. Since we use the forward Fisher divergence, and
+compare to a standard normal, it also dominates the KL divergence: $D_F
+(p_cal(A) \| q) \/ 2 >= "KL" (p_cal(A), \| q)$ under mild regularity conditions
+on $p$. And last, we can use more information per draw. With the KL divergence
+we only use the draw in isolation, while the Fisher divergence also uses the
+score, which is available for free in HMC. With it, we are not bound by the
+Fisher-Rao lower bound, and can even get exact estimates in special cases, as we
+show in our previous paper @seyboldt2026preconditioninghamiltonianmontecarlo.
+
+#[
+#show figure.caption: set text(size: 8pt)
+#figure(
+  split-figure,
+  caption: [
+    Four leapfrog steps ($epsilon = 0.9$) on a slightly non-normal 2d density
+    $p_cal(A)$ (solid contours; dashed: $q = cal(N)(0, I)$), from the same start
+    ($bullet$) and initial momentum. Coloured lines are the position updates,
+    arrows the momentum kicks (drawn at half scale), and the dotted line the
+    exact trajectory, ending at $times$. Left: the usual split, with straight
+    drifts and kicks along the full score. Right: exact rotations under $q$ and
+    kicks along $partial_x log (p_cal(A) \/ q)$ only, which are much smaller and
+    stay close to the exact trajectory.
+  ],
+  placement: auto,
+) <fig:split>
+]
 
 #bibliography("references.bib")
