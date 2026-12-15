@@ -37,25 +37,23 @@
 
 #title("Triangular transport adaptation in nutpie")
 
-In previous work @seyboldt2026preconditioninghamiltonianmontecarlo, we showed how
+Previous work @seyboldt2026preconditioninghamiltonianmontecarlo showed how
 minimizing a Fisher divergence can lead to improved linear preconditioners for
-Hamiltonian Monte Carlo (HMC) sampling. In this paper we generalize this to
+Hamiltonian Monte Carlo (HMC) sampling. In this paper, we generalize this to
 non-linear triangular maps.
 
-Based on this objective, our previous paper developed three different classes of
-affine preconditioners: diagonal, dense and low-rank plus diagonal.
+Based on this objective, our previous paper developed three classes of
+affine preconditioners, varying in complexity: diagonal, dense and low-rank plus diagonal.
 Generalizations that use nonlinear transformations seem straightforward at
-first: We simply replace the linear transformation by a normalizing flow like
+first: we simply replace the linear transformation by a normalizing flow,
 for instance a coupling flow. While this does work to some extent (`nutpie` has
 had an implementation since ??) we ran into practical issues quickly. As the
-flow becomes more flexible, we need more and more warmup draws to fit it
-reasonably. To make these ideas more scalable, we use model specific
-information. The structural sparsity of the Hessian encodes which parameters are
-conditionally independent, which constrains the possible dependencies in a flow
-dramatically for a large class of sufficiently sparse models.
-
-We will develop this framework first in the linear context and then generalize to
-non-linear transformations.
+flow becomes more flexible, i.e., complex in its parametrization, more warmup 
+draws are needed to fit it reasonably. To make these ideas more scalable, we use model specific
+information. The structural sparsity of the Hessian encodes which model parameters are
+conditionally independent, dramatically constraining the possible dependencies 
+in a flow for a large class of models. We will develop this framework first in the 
+linear context and then generalize it to non-linear transformations.
 
 = Triangular linear maps
 
@@ -201,22 +199,22 @@ distribution, when $S_i$ is monotone increasing in its first argument.
 Clearly, the number of parameters in the map is a function of $Sigma_i |P(i)|$.
 
 Similarly, the graph $G$ we used to represent multivariate Gaussian distributions in the 
-previous section also has a generalization to any probabilistic Bayesian model, 
+previous section also has a generalization to any probabilistic graphical model, 
 in what is known as the _Markov network_ of the model. The nodes of this graph 
-are the parameters, and two edges are connected if they are conditionally dependent.
-The graph $G$ we presented in the previous section was the Markov network of the multivariate Gaussian distribution.
-The sparsity pattern of the Hessian corresponds exactly to the Markov network; if an entry $(i, j)$ in the Hessian 
+are the model parameters, and edges represent pairwise conditional dependence.
+The sparsity pattern of the Hessian corresponds exactly to the Markov network; 
+if an entry $(i, j)$ in the Hessian 
 of $log p_cal(T)$ has a nonzero entry anywhere in parameter space, then variables 
 $y_i$ and $y_j$ in the Markov network must be connected. The concept of fill also
-transfers directly: these are the edges that are added to the graph through the process of 
+transfers directly: these are the edges that are added to the graph during the process of 
 successive marginalization. (@3291125.3309628)
 
 Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature
 uses the structural sparsity of the Hessian to derive a parameter ordering for the 
 nonlinear triangular map which requires the least number of triangular map parameters.
 The sparsity pattern is determined from the Hessians at four randomly sampled points before
-any sampling.  
-We use standard fill-reducing orderings, METIS or AMD, applied to the reversed order.
+any sampling. We use standard fill-reducing orderings provided by the METIS and AMD software 
+libraries, applied to the reversed order.
 
 Our star-graph example above motivates the principle that parameters that interact with 
 many others should come early in the factorization. Hierarchical scale parameters are a 
