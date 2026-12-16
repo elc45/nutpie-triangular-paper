@@ -12,6 +12,8 @@
 
 #set math.equation(numbering: "(1)")
 
+#set par(first-line-indent: (amount: 1em, all: true))
+
 #show ref: it => {
   let eq = math.equation
   let el = it.element
@@ -25,6 +27,8 @@
     it
   }
 }
+
+#show heading: set block(above: 1.6em, below: 1em)
 
 #import "split_figure.typ": split-figure
 #import "transformer_figure.typ": slice-figure, conditioner-diagram
@@ -41,6 +45,8 @@
   #title[Triangular transport adaptation in #text(size: 1em)[`nutpie`]]
   #text(size: 12pt)[Adrian Seyboldt]
 ]
+
+= Introduction
 
 Previous work @seyboldt2026preconditioninghamiltonianmontecarlo showed how
 minimizing a Fisher divergence can lead to improved linear preconditioners for
@@ -66,9 +72,9 @@ to nonlinear transformations.
 
 = Triangular linear maps
 Let's start by assuming a $d$-dimensional Gaussian distribution, with mean
-$mu$ and precision $Q := Sigma^(-1)$, over a vector of parameters, $y$.
+$mu$ and precision $Q := Sigma^(-1)$, over a vector of parameters $y = (y_0,...,y_d)^top$.
 The Gaussian precision matrix has a nice property that $Q_(i j) = 0$ when $y_i perp y_j | y_(-(i,j))$ (conditional independence). 
-We can equivalently represent our Gaussian as a graph $G$ with a set of nodes 
+It will be useful shortly to also represent our Gaussian as a graph $G$ with a set of nodes 
 $y_i$ and a set of edges $E(G)$ where $(i,j) in E(G)$ when $Q_(i j) != 0$.
 
 The standard target of preconditioning is a linear map $F$ that transforms the posterior into a standard
@@ -85,7 +91,6 @@ $
   sigma_i = D_i^(-1), quad
   nu_i = mu_i + sum_(j < i) B_(i j) (y_j - mu_j).
 $<eq:affine-map>
-
 Note that the transformation of each successive entry is a linear combination of previous entries.
 Recall $F_i$ transforms $y_i$ so that $F^(-1)_i (y)_i tilde cal(N) (0, 1)$. Thus $B_(i j)$ can be interpreted as a 
 coefficient in the regression
@@ -93,8 +98,7 @@ $
 y_i = Sigma_(j<i) B_(i j) y_j + epsilon_i, epsilon tilde cal(N)(0,1)
 $
 
-Where $B_(i j)$ is zero, $y_j$ does not affect the conditional distribution $p(y_i|y_(<i))$. 
-Specifically, $p(y_i|y_(<i)) = p(y_i|(y_(<i) without y_j)).$ If $B_(i j) != 0$, 
+This interpretation plainly shows that $B_(i j)$ is zero exactly when $y_i perp y_j | (y_(< i) backslash y_j)$. If $B_(i j) != 0$, 
 then we say that the parameter $y_j$ is a _parent_ of parameter $y_i$. We denote 
 the set of parents of $y_i$ by
 $
@@ -102,18 +106,16 @@ $
 $<def:parents>
 
 Note that $Q_(i j) = 0$ implies $y_i perp y_j | y_(-(i,j))$, but it does _not_
-imply that $y_i perp y_j | y_(((< i) backslash j))$. As we will see in a moment, this means
+imply that $y_i perp y_j | (y_(< i) backslash y_j)$. This means
 that entries $B_(i j)$ can be nonzero even when $Q_(i j) = 0$. To understand where
-these extra nonzero entries of $B_(i j)$ appear, we can examine what happens to
-the 
+these extra nonzero entries of $B_(i j)$ appear, we can examine what happens 
+during the iterative process of marginalizing out the variables.
 
-Cholesky factorization amounts to an iterative process of marginalizing out the variables.
 To get from the joint distribution of $y$ to the marginal distribution of $y_(-d)$, we integrate out the last parameter
 $y_d$. The precision of this marginal distribution is the $d-1 times d-1$ Schur complement of $y_d$ in $Q$:
 $
   Q' := Q_(< d, < d) - Q_(< d, d) Q_(d, < d) \/ Q_(d d).
 $
-
 For two variables $y_z, y_w$, their marginal precision entry is 
 $
  Q'_(z w) = Q_(z w) - Q_(z d) Q_(w d) \/ Q_(d d).
@@ -131,11 +133,9 @@ where _fill_ is the set of new edges introduced during the successive marginaliz
 This process is exactly what is known as the _symbolic_ phase of a
 sparse Cholesky factorisation: $L$ is the Cholesky factor of $Q$ with the
 parameters eliminated from last to first, and the extra nonzeros at $B_(i j)$ where 
-$Q_(i j) = 0$ correspond to the fill.
-
-This process is akin to factorizing our multivariate Gaussian distribution as
+$Q_(i j) = 0$ correspond to the fill. This process is akin to calculating each marginal in the factorization
 $
-p(y_0,y_1,dots,y_d) = p(y_d)p(y_j|y_i)p(y_k|y_j,y_i)...p(y_l|y_(-l)).
+p(y_0,y_1,dots,y_d) = p(y_d)p(y_(d-1)|y_d)p(y_(d-2)|y_(d-1),y_d)...p(y_0|y_(-0)).
 $<eq:factorization>
 
 = Choosing the order
