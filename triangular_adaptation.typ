@@ -39,20 +39,20 @@
 
 Previous work @seyboldt2026preconditioninghamiltonianmontecarlo showed how
 minimizing a Fisher divergence can lead to improved linear preconditioners for
-Hamiltonian Monte Carlo (HMC) sampling. In this paper, we generalize this to
-non-linear triangular maps.
-
-Based on this objective, our previous paper developed three classes of
-affine preconditioners, varying in complexity: diagonal, dense and low-rank plus diagonal.
-Generalizations that use nonlinear transformations seem straightforward at
-first: we simply replace the linear transformation by a normalizing flow,
-for instance a coupling flow. While this does work to some extent (`nutpie` has
-had an implementation since ??) we ran into practical issues quickly. As the
-flow becomes more flexible, i.e., complex in its parametrization, more warmup 
-draws are needed to fit it reasonably. To make these ideas more scalable, we use model specific
-information. The structural sparsity of the Hessian encodes which model parameters are
-conditionally independent, dramatically constraining the possible dependencies 
-in a flow for a large class of models. We will develop this framework first in the 
+Hamiltonian Monte Carlo (HMC) sampling. That work developed three classes of
+affine preconditioners targeting the Fisher objective, varying in complexity: 
+diagonal, dense, and "low-rank plus diagonal" approximations.
+Generalizations that use nonlinear transformations are straightforward in principle: we simply replace the linear transformation by a normalizing flow,
+for instance a coupling flow. While this does work to some extent, as the
+flow becomes more flexible --- i.e., complex in its parametrization --- more warmup 
+draws are needed to fit it reasonably. It is therefore desirable to have a 
+flow which is flexible enough to accomodate the geometry of the target distribution 
+while being as structurally simple as possible. It turns out that the geometric complexity
+of most models arises from a dependence structure between a small subset of the 
+models constituent parameters. The structural sparsity of the Hessian of a 
+model's log density encodes which parameters are conditionally independent, 
+dramatically constraining the possible dependencies of a successful preconditioning 
+flow for a large class of models. We will develop this framework first in the 
 linear context and then generalize it to non-linear transformations.
 
 = Triangular linear maps
@@ -105,7 +105,7 @@ that entries $B_(i j)$ can be nonzero even when $Q_(i j) = 0$.
 
 Cholesky factorization here amounts to an iterative process of marginalizing out the variables.
 To get from the joint distribution of $y$ to the marginal distribution of $y_(-d)$, we integrate out the last parameter
-$y_d$. The precision of this marginal is the $d-1 times d-1$ Schur complement of $y_d$ in $Q$:
+$y_d$. The precision of this marginal distribution is the $d-1 times d-1$ Schur complement of $y_d$ in $Q$:
 $
   Q' := Q_(< d, < d) - Q_(< d, d) Q_(d, < d) \/ Q_(d d).
 $
@@ -135,7 +135,7 @@ If $Q$ is dense, then $L$ will have $d (d-1) \/ 2$ nonzero values, which, for
 sufficiently large models, is too many entries for it to be computationally efficient
 to use at each MCMC draw. But let us consider the case in which $Q$ is sparse.
 While a fixed $Q$ has a unique $L$, the joint distribution of $y$ is invariant
-to the ordering of its constituent parameters. This permits us to seek 
+to the ordering of its constituent entries. This permits us to seek 
 a permutation $P$ such that $P Q P^T$ has a more sparse $L$ corresponding to it. 
 This task is optimized by a well-developed theory of sparse Cholesky factorizations.
 
@@ -144,7 +144,7 @@ factorize our multivariate Gaussian distribution
 $
 p(y_0,y_1,dots,y_d) = p(y_i)p(y_j|y_i)p(y_k|y_j,y_i)...p(y_l|y_(-l))
 $ 
-for any assignment of $y_i, y_j, ...$. Each factorization corresponds to the
+for any assignment of $(y_i, y_j, ...)$ to $(0,...,d)$. Each factorization corresponds to the
 Cholesky factorization of $P Q P^T$, for different values of $P$. 
 
 The number of nonzero values in the resulting lower-triangular matrix is heavily dependent upon the 
@@ -218,7 +218,7 @@ libraries, applied to the reversed order.
 
 Our star-graph example above motivates the principle that parameters that interact with 
 many others should come early in the factorization. Hierarchical scale parameters are a 
-typical example. In the Markov blanket of the famous centered Eight Schools model, 
+typical example. In the Markov network of the famous centered Eight Schools model, 
 each $theta_j$ is connected to $mu$ and $log tau$, and $mu$ to
 $log tau$ (@fig:eight-schools). Thus with the order $log tau, mu, theta_1, dots, theta_8$ 
 there is no fill at all: $P(mu) = {log tau}$ and $P(theta_j) = {log tau, mu}$.
@@ -240,8 +240,11 @@ parallel depth of evaluating $F$. The Eight Schools model has three.
 #figure(
   eight-schools-model,
   caption: [
-    The Eight-Schools model. Left: the Directed Acyclic Graph (DAG). Middle: The Markov Blanket.
-    Right: The probabilistic model
+    The Directed Acyclic Graph (DAG, left), undirected Markov network (middle), and 
+    generative process (right) of the centered "Eight Schools" model. The edge between
+    $mu$ and $tau$, present in the Markov network but absent from the DAG, indicates that there is at least one variable in the model that,
+    when conditioned on, introduces a dependency between $mu$ and $tau$. For instance,
+    $p(mu | y, theta) != p(mu | y, theta, tau)$.
   ],
   placement: auto,
 ) <fig:eight-schools>
@@ -528,7 +531,8 @@ $
 $
 
 Running HMC with the identity metric on $p_cal(A)$ is the same thing as running
-HMC on $cal(T)$ with the metric pushed forward by $F$ (Appendix B of the paper),
+HMC on $cal(T)$ with the metric pushed forward by $F$ 
+(@seyboldt2026preconditioninghamiltonianmontecarlo, Appendix B),
 so choosing $F$ is choosing a position-independent mass matrix -- a flat
 Riemannian metric.
 
