@@ -41,25 +41,28 @@ Previous work @seyboldt2026preconditioninghamiltonianmontecarlo showed how
 minimizing a Fisher divergence can lead to improved linear preconditioners for
 Hamiltonian Monte Carlo (HMC) sampling. That work developed three classes of
 affine preconditioners targeting the Fisher objective, varying in complexity: 
-diagonal, dense, and "low-rank plus diagonal" approximations.
-Generalizations that use nonlinear transformations are straightforward in principle: we simply replace the linear transformation by a normalizing flow,
+diagonal, dense, and "low-rank plus diagonal".
+Generalizations to nonlinear transformations are straightforward in principle: 
+we simply replace the linear transformation by a normalizing flow,
 for instance a coupling flow. While this does work to some extent, as the
-flow becomes more flexible --- i.e., complex in its parametrization --- more warmup 
-draws are needed to fit it reasonably. It is therefore desirable to have a 
-flow which is flexible enough to accomodate the geometry of the target distribution 
-while being as structurally simple as possible. It turns out that the geometric complexity
-of most models arises from a dependence structure between a small subset of the 
-models constituent parameters. The structural sparsity of the Hessian of a 
-model's log density encodes which parameters are conditionally independent, 
-dramatically constraining the possible dependencies of a successful preconditioning 
-flow for a large class of models. We will develop this framework first in the 
-linear context and then generalize it to non-linear transformations.
+flow becomes more flexible --- i.e., complex in its parametrization ---, more warmup 
+draws are needed to fit it reasonably, and becomes more expensive to use. 
+An ideal flow is thus one which is flexible enough to capture the 
+geometries of the target distribution which cause HMC to struggle,
+while also being as structurally simple as possible. It turns out that often, the 
+geometric complexity of a model arises from a dependence structure in a small 
+subset of its constituent parameters. This structure is available at sampling time via 
+via the Hessian of the log density. The structural sparsity of the Hessian 
+encodes which model parameters are conditionally independent. 
+This dramatically reduces the minimum number of flow parameters required 
+for a successful preconditioning flow for a large class of models. We will 
+develop this framework first in the linear context and then generalize it 
+to nonlinear transformations.
 
 = Triangular linear maps
-
-Let's start by assuming that our posterior distribution over $y$ is a $d$-dimensional Gaussian, with mean
-$mu$ and precision $Q := Sigma^(-1)$. The precision has a nice property 
-that if $y$ is distributed according to a multivariate Gaussian, 
+Let's start by assuming a $d$-dimensional Gaussian distribution, with mean
+$mu$ and precision $Q := Sigma^(-1)$, over our parameter vector, $y$.
+The precision matrix has a nice property that if $y$ is distributed according to a multivariate Gaussian, 
 then $Q_(i j) = 0$ when $y_i perp y_j | y_(-(i,j))$ (conditional independence). 
 We can equivalently represent our Gaussian as a graph $G$ with a set of nodes 
 $y_i$ and a set of edges $E(G)$ where $(i,j) in E(G)$ when $Q_(i j) != 0$.
@@ -129,30 +132,17 @@ sparse Cholesky factorisation: $L$ is the Cholesky factor of $Q$ with the
 parameters eliminated from last to first, and the extra nonzeros at $B_(i j)$ where 
 $Q_(i j) = 0$ correspond to the fill.
 
+This process is akin to factorizing our multivariate Gaussian distribution as
+$
+p(y_0,y_1,dots,y_d) = p(y_d)p(y_j|y_i)p(y_k|y_j,y_i)...p(y_l|y_(-l)).
+$<eq:factorization>
+
 = Choosing the order
 
 If $Q$ is dense, then $L$ will have $d (d-1) \/ 2$ nonzero values, which, for 
-sufficiently large models, is too many entries for it to be computationally efficient
-to use at each MCMC draw. But let us consider the case in which $Q$ is sparse.
-While a fixed $Q$ has a unique $L$, the joint distribution of $y$ is invariant
-to the ordering of its constituent entries. This permits us to seek 
-a permutation $P$ such that $P Q P^T$ has a more sparse $L$ corresponding to it. 
-This task is optimized by a well-developed theory of sparse Cholesky factorizations.
-
-Another way to conceptualize the problem is to consider the different ways to
-factorize our multivariate Gaussian distribution
-$
-p(y_0,y_1,dots,y_d) = p(y_i)p(y_j|y_i)p(y_k|y_j,y_i)...p(y_l|y_(-l))
-$ 
-for any assignment of $(y_i, y_j, ...)$ to $(0,...,d)$. Each factorization corresponds to the
-Cholesky factorization of $P Q P^T$, for different values of $P$. 
-
-The number of nonzero values in the resulting lower-triangular matrix is heavily dependent upon the 
-choice of ordering of this factorization. A Gaussian whose precision is represented 
-by a star-shaped graph is the simplest 
+sufficiently large models, is too many entries for it to be computationally efficient to use at each MCMC draw. But let us consider the case in which $Q$ is sparse. We showed that a fixed $Q$ has a unique $L$. But the joint distribution of $y$ is invariant to the ordering of its constituent entries and, in fact, the number of nonzero values in the resulting lower-triangular matrix is heavily dependent upon the choice of ordering of this factorization @eq:factorization. A Gaussian whose precision is represented by a star-shaped graph is the simplest 
 illustration of this phenomenon. This graph consists of a "hub" node 
-$h$ that is connected to "leaf" nodes $ell_1, dots, ell_k$, which are not connected to each 
-other. If we factorize the joint distribution as 
+$h$ that is connected to "leaf" nodes $ell_1, dots, ell_k$, which are not connected to each other. If we factorize the joint distribution as 
 $
 p(h)p(ell_1 | h) dots p(ell_k | h),
 $
@@ -180,6 +170,11 @@ and we have $k (k-1) \/ 2$ extra non-zero entries in $L$.
 ) <fig:fill>
 ]
 
+Since the joint distribution of $y$ is invariant to the ordering of its constituent entries, this permits us to seek an assignment of $(y_i, y_j, ...)$ to $(0,...,d)$ such that the factorization represented by 
+$
+p(y_0,y_1,dots,y_d) = p(y_i)p(y_j|y_i)p(y_k|y_j,y_i)...p(y_l|y_(-l))
+$<eq:anyfactorization>
+has the sparsest corresponding $L$. This is the problem treated by a well-developed theory of sparse Cholesky factorizations. Algorithms computing standard fill-reducing orderings are provided by the METIS and AMD software libraries.
 
 = Nonlinear triangular maps
 
@@ -212,9 +207,7 @@ successive marginalization. (@3291125.3309628)
 Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature
 uses the structural sparsity of the Hessian to derive a parameter ordering for the 
 nonlinear triangular map which requires the least number of triangular map parameters.
-The sparsity pattern is determined from the Hessians at four randomly sampled points before
-any sampling. We use standard fill-reducing orderings provided by the METIS and AMD software 
-libraries, applied to the reversed order.
+The sparsity pattern is determined from the Hessians at four randomly sampled points before any sampling.
 
 Our star-graph example above motivates the principle that parameters that interact with 
 many others should come early in the factorization. Hierarchical scale parameters are a 
