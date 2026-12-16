@@ -51,8 +51,7 @@ An ideal flow is thus one which is flexible enough to capture the
 geometries of the target distribution which cause HMC to struggle,
 while also being as structurally simple as possible. It turns out that often, the 
 geometric complexity of a model arises from a dependence structure in a small 
-subset of its constituent parameters. This structure is available at sampling time via 
-via the Hessian of the log density. The structural sparsity of the Hessian 
+subset of its constituent parameters. This structure is available at sampling time via the Hessian of the log density. The structural sparsity of the Hessian 
 encodes which model parameters are conditionally independent. 
 This dramatically reduces the minimum number of flow parameters required 
 for a successful preconditioning flow for a large class of models. We will 
@@ -140,7 +139,7 @@ $<eq:factorization>
 = Choosing the order
 
 If $Q$ is dense, then $L$ will have $d (d-1) \/ 2$ nonzero values, which, for 
-sufficiently large models, is too many entries for it to be computationally efficient to use at each MCMC draw. But let us consider the case in which $Q$ is sparse. We showed that a fixed $Q$ has a unique $L$. But the joint distribution of $y$ is invariant to the ordering of its constituent entries and, in fact, the number of nonzero values in the resulting lower-triangular matrix is heavily dependent upon the choice of ordering of this factorization @eq:factorization. A Gaussian whose precision is represented by a star-shaped graph is the simplest 
+sufficiently large models, is too many entries for it to be computationally efficient to use at each MCMC draw. But let us consider the case in which $Q$ is sparse. We showed that a fixed $Q$ has a unique $L$. But the joint distribution of $y$ is invariant to the ordering of its constituent entries and, in fact, the number of nonzero values in $L$ is heavily dependent upon the choice of ordering of this factorization @eq:factorization. A Gaussian whose precision is represented by a star-shaped graph is the simplest 
 illustration of this phenomenon. This graph consists of a "hub" node 
 $h$ that is connected to "leaf" nodes $ell_1, dots, ell_k$, which are not connected to each other. If we factorize the joint distribution as 
 $
@@ -201,7 +200,7 @@ The sparsity pattern of the Hessian corresponds exactly to the Markov network;
 if an entry $(i, j)$ in the Hessian 
 of $log p_cal(T)$ has a nonzero entry anywhere in parameter space, then variables 
 $y_i$ and $y_j$ in the Markov network must be connected. The concept of fill also
-transfers directly: these are the edges that are added to the graph during the process of 
+transfers directly: these are the edges that are added to the Markov network  during the process of 
 successive marginalization. (@3291125.3309628)
 
 Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature
