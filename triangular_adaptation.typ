@@ -35,7 +35,12 @@
 
 #let inner(x, y) = $lr(angle.l #x, #y angle.r)$
 
-#title("Triangular transport adaptation in nutpie")
+
+
+#align(center)[
+  #title[Triangular transport adaptation in #text(size: 1em)[`nutpie`]]
+  #text(size: 12pt)[Adrian Seyboldt]
+]
 
 Previous work @seyboldt2026preconditioninghamiltonianmontecarlo showed how
 minimizing a Fisher divergence can lead to improved linear preconditioners for
@@ -49,9 +54,10 @@ flow becomes more flexible --- i.e., complex in its parametrization ---, more wa
 draws are needed to fit it reasonably, and becomes more expensive to use. 
 An ideal flow is thus one which is flexible enough to capture the 
 geometries of the target distribution which cause HMC to struggle,
-while also being as structurally simple as possible. It turns out that often, the 
-geometric complexity of a model arises from a dependence structure in a small 
-subset of its constituent parameters. This structure is available at sampling time via the Hessian of the log density. The structural sparsity of the Hessian 
+while also being as structurally simple as possible. It turns out that the 
+difficult curvature in a model's posterior often arises from the dependence structure of a small 
+subset of its constituent parameters. This structure is deducible from the Hessian of the log density. 
+Specifically, the structural sparsity of the Hessian 
 encodes which model parameters are conditionally independent. 
 This dramatically reduces the minimum number of flow parameters required 
 for a successful preconditioning flow for a large class of models. We will 
@@ -60,32 +66,27 @@ to nonlinear transformations.
 
 = Triangular linear maps
 Let's start by assuming a $d$-dimensional Gaussian distribution, with mean
-$mu$ and precision $Q := Sigma^(-1)$, over our parameter vector, $y$.
-The precision matrix has a nice property that if $y$ is distributed according to a multivariate Gaussian, 
-then $Q_(i j) = 0$ when $y_i perp y_j | y_(-(i,j))$ (conditional independence). 
+$mu$ and precision $Q := Sigma^(-1)$, over a vector of parameters, $y$.
+The Gaussian precision matrix has a nice property that $Q_(i j) = 0$ when $y_i perp y_j | y_(-(i,j))$ (conditional independence). 
 We can equivalently represent our Gaussian as a graph $G$ with a set of nodes 
 $y_i$ and a set of edges $E(G)$ where $(i,j) in E(G)$ when $Q_(i j) != 0$.
 
-We want to find a linear map $F$ that transforms the posterior into a standard
+The standard target of preconditioning is a linear map $F$ that transforms the posterior into a standard
 normal distribution. Any factorization $L^top L = Q$ gives a linear map $F(y) = L^(-1) y + mu$ 
-that transforms the distribution of $y$ into a standard normal. 
-By restricting $L$ to be lower triangular with a positive diagonal, the choice becomes 
+that does this. By restricting $L$ to be lower triangular with a positive diagonal, the choice becomes 
 unique, and $L^top L = Q$ is the (reversed) Cholesky factorization of $Q$. 
 
-We show how to construct a triangular preconditioner that is as sparse as possible. In
-the Gaussian case, this corresponds to the Cholesky factor. 
-
-We write $L = D (I - B)$ with $D$ positive diagonal and
-$B$ strictly lower triangular. Then we can read off $F^(-1)(y) = D (I - B) (y -
-mu)$ row by row: letting $"Affine"(sigma, nu)(y) = sigma y + nu$, we can evaluate $F^(-1)$
+We can write $L = D (I - B)$, with $D$ positive diagonal and
+$B$ strictly lower triangular, and read off our preconditioner $F^(-1)(y) = D (I - B) (y -
+mu)$ row by row: letting $"Affine"(sigma, nu)(y) := sigma y + nu$, we can evaluate $F^(-1)$
 at each entry of $y$ as
 $
-  F^(-1)_i (y) = "Affine"(sigma_i, nu_i)^(-1)(y_i), quad
+  F^(-1)_i (y_i) = "Affine"(sigma_i, nu_i)^(-1)(y_i), quad
   sigma_i = D_i^(-1), quad
   nu_i = mu_i + sum_(j < i) B_(i j) (y_j - mu_j).
 $<eq:affine-map>
 
-Note that each successive transformation of $y_i$ is a linear combination of previous entries.
+Note that the transformation of each successive entry is a linear combination of previous entries.
 Recall $F_i$ transforms $y_i$ so that $F^(-1)_i (y)_i tilde cal(N) (0, 1)$. Thus $B_(i j)$ can be interpreted as a 
 coefficient in the regression
 $
@@ -95,35 +96,36 @@ $
 Where $B_(i j)$ is zero, $y_j$ does not affect the conditional distribution $p(y_i|y_(<i))$. 
 Specifically, $p(y_i|y_(<i)) = p(y_i|(y_(<i) without y_j)).$ If $B_(i j) != 0$, 
 then we say that the parameter $y_j$ is a _parent_ of parameter $y_i$. We denote 
-the set of parents of $y_i$ as
+the set of parents of $y_i$ by
 $
   P(i) := {j < i : B_(i j) != 0}.
 $<def:parents>
 
-Note that $Q_(i j) = 0$ implies $y_i perp y_j | y_(-i j)$, but it does _not_
-imply that $y_i perp y_j | y_(< i)$. The former is a weaker condition. As we will
-see in a moment, this means
-that entries $B_(i j)$ can be nonzero even when $Q_(i j) = 0$.
+Note that $Q_(i j) = 0$ implies $y_i perp y_j | y_(-(i,j))$, but it does _not_
+imply that $y_i perp y_j | y_(((< i) backslash j))$. As we will see in a moment, this means
+that entries $B_(i j)$ can be nonzero even when $Q_(i j) = 0$. To understand where
+these extra nonzero entries of $B_(i j)$ appear, we can examine what happens to
+the 
 
-Cholesky factorization here amounts to an iterative process of marginalizing out the variables.
+Cholesky factorization amounts to an iterative process of marginalizing out the variables.
 To get from the joint distribution of $y$ to the marginal distribution of $y_(-d)$, we integrate out the last parameter
 $y_d$. The precision of this marginal distribution is the $d-1 times d-1$ Schur complement of $y_d$ in $Q$:
 $
   Q' := Q_(< d, < d) - Q_(< d, d) Q_(d, < d) \/ Q_(d d).
 $
-and the correction term $Q_(< d, d) Q_(d, < d) \/ Q_(d d)$ can only be nonzero for pairs of parameters $y_z, y_w$ that 
-both neighboured $y_d$ in $G$. Specifically, for two variables $y_z, y_w$, the marginal precision entry is 
+
+For two variables $y_z, y_w$, their marginal precision entry is 
 $
  Q'_(z w) = Q_(z w) - Q_(z d) Q_(w d) \/ Q_(d d).
 $
-If either $Q_(z d)$ or $Q_(w d)$ are zero, then the correction is zero and $Q'_(z w)=Q_(z w)$. 
+If either of $Q_(z d)$ or $Q_(w d)$ was zero, then the correction term $Q_(< d, d) Q_(d, < d) \/ Q_(d d)$ is zero and $Q'_(z w)=Q_(z w)$. 
 But if both are connected to $y_d$ in $G$, then $Q'_(z w)$ is nonzero and 
 thus $G'$ has an edge between $y_z$ and $y_w$.
 If we keep going and integrate out $y_d, y_(d-1),
 dots, y_(i+1)$, we get the graph of the marginal of $y_1, dots, y_i$, and the nonzero
 edges from $y_i$ to $y_(< i)$ in its associated graph connect its parents:
 $
-  P(i) = {j < i : (i, j) in E(G) union "fill"}.
+  P(i) = {j < i : (i, j) in E(G) union "fill"},
 $
 where _fill_ is the set of new edges introduced during the successive marginalization process. 
 This process is exactly what is known as the _symbolic_ phase of a
