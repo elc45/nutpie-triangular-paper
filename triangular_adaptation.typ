@@ -223,7 +223,7 @@ The sparsity pattern is determined from the Hessians at four randomly sampled po
 
 Our star-graph example above motivates the principle that parameters that interact with 
 many others should come early in the factorization. Hierarchical scale parameters are a 
-typical example. In the Markov network of the famous centered Eight Schools model, 
+typical example. In the Markov network of the famous "centered Eight Schools" model, 
 each $theta_j$ is connected to $mu$ and $log tau$, and $mu$ to
 $log tau$ (@fig:eight-schools). Thus with the order $log tau, mu, theta_1, dots, theta_8$ 
 there is no fill at all: $P(mu) = {log tau}$ and $P(theta_j) = {log tau, mu}$.
@@ -256,11 +256,14 @@ parallel depth of evaluating $F$. The Eight Schools model has three.
 ]
 
 We split $S_i$ into two parts: a
-scalar monotone function $T$, which we call the _transformer_, and a conditioner
-$C$ that computes the coefficients of $T$ from the parents:
+scalar monotone function $T_i$, which we call the _transformer_, and a conditioner
+$C$ that computes the coefficients of $T$ from the parents of $y_i$:
 $
   S_i (y_i, y_P(i)) = T(y_i; C (i, y_P(i))).
 $
+In `nutpie`'s architecture, $C$ is in fact the sum of several components $C_k$ whose outputs add
+together to give the transformer coefficients:
+$C (i, y_P(i)) = sum_k C_k (i, y_P(i))$. See @fig:slices.
 
 #[
 #show figure.caption: set text(size: 8pt)
@@ -279,32 +282,15 @@ $
 
 = Choosing the transformer and conditioner
 
-We can control the expressivity of the preconditioner by making choices about the transformer and the conditioner. Depending on the type of transformer we're using, $T$ will be parametrized differently. We will use $pi_i$ to refer to the parameters of the transformer acting on $y_i$. 
+We can control the expressivity of the preconditioner by making choices about the transformer and the conditioner. `nutpie` supports four transformer types: `affine`, and three extensions from the sinh-arcsinh family: (`sas`, `asymmetric_sas`, `tangent_sas`). Since these are parametrized differently, we will use $pi_i$ to refer to the parameters of the transformer acting on $y_i$. Each transformer keeps a location parameter $m$ and a scale parameter, $s$. 
 
-#[
-#show figure.caption: set text(size: 8pt)
-#figure(
-  conditioner-diagram,
-  caption: [
-    The conditioner computes the transformer coefficients $pi_i$ of row $i$ as a sum of
-    constants, a location skip (only $m_i$), a scale skip (only $s_i$) and an MLP (all
-    coefficients). The transformer then maps $y_i$ to $x_i$.
-  ],
-  placement: auto,
-) <fig:conditioner>
-]
-
-`nutpie` supports four transformer types: `affine`, and three extensions from the sinh-arcsinh
-family: (`sas`, `asymmetric_sas`, `tangent_sas`). With a conditioner that is expressive enough, affine can already capture a lot of structure, but long or asymmetric tails are often a problem. The sinh-arcsinh family adds skewness and tail-weight coefficients. Each transformer keeps a location parameter $m$ and a scale parameter, $s$. In the affine case, the transformer is an inverse affine map, and the conditioner is a linear function of the parents:
+With a conditioner that is expressive enough, `affine` can already capture a lot of structure, but long or asymmetric tails in the marginals of $y_i$ are often a problem. The sinh-arcsinh family adds skewness and tail-weight coefficients to alleviate this.  In the affine case, the transformer is an inverse affine map, and the conditioner is a linear function of the parents:
 $
   T_"aff" (y; m, s) = "Affine"(e^s, m)^(-1)(y) = e^(-s) (y - m), \
   C(i, y_P(i)) = (m_i, s_i) = (mu_i + sum_(j in P(i)) B_(i j) (y_j - mu_j), -log d_i).
 $
 
-Here the coefficients $B$ are the entries of the reversed-order Cholesky factor.
-In the following, we assume several conditioners $C_k$ whose outputs add
-together to give the transformer coefficients,
-$pi_i = sum_k C_k (i, y_P(i))$.
+The coefficients $B$ of an optimal $T_"aff"$ would be the entries of the reversed-order Cholesky factor of the empirical precision.
 
 A single `sas` layer is a smooth, monotone map built by applying `asinh`,
 affinely changing its output, and applying `sinh` again. In the generative
@@ -320,34 +306,34 @@ that prevents exponential blowup of the scale for large inputs. By
 default, $kappa = 3$. $T_"sas"$ is monotone in $x$, and setting all parameters 
 to zero gives $T_"sas" (x) = x$. Stacking `sas` layers composes these monotone shape changes. 
 
-`asymmetric_sas` allows different tail-weight parameters on either side of a center, while `tangent_sas`
-uses an alternative centered parameterization of skew and tail weight.
+Using `asymmetric_sas` allows the tail weight parameter $gamma$ to differ on either side of a center, while `tangent_sas` uses an alternative centered parameterization of the skew and tail weight.
 
 The conditioner $C$ computes $pi_i$ as a function of $y_i$ and $y_P(i)$. $C$ is a sum of 
 three terms: a constant, a linear function of $y_P(i)$, and a small 
 Multi-Layer Perceptron (MLP). The linear function can be split into location and scale "skip" layers,
 which bypass the MLP to directly add linear functions of $P(i)$ to $m_i$ and $s_i$, respectively.
-See @fig:conditioner. All learned parameters of the conditioners are regularized towards zero via their own 
-ridge penalties added to the loss function, which we describe in the following section.
+See @fig:conditioner. 
 
-@seyboldt2026preconditioninghamiltonianmontecarlo discusses the so-called "Chicken-and-Egg" 
-problem of preconditioning MCMC. A good preconditioner requires good draws, and good draws require
-a good preconditioner. Similarly, the number of draws required to fit a preconditioner scales
-with the complexity of the preconditioner. We deal with this problem in a similar "bootstrapping"
-method as is used for the chicken and egg problem. We begin with a simple preconditioner, use this
-to get some reasonable draws, and gradually increase the complexity.
-The MLPs start with outputs close to zero. The first fits of a new flow fit only the sparse 
-linear components of the conditioner, and
-later fits add the rest, starting from the identity in those directions.
+#[
+#show figure.caption: set text(size: 8pt)
+#figure(
+  conditioner-diagram,
+  caption: [
+    The conditioner computes the transformer coefficients $pi_i$ of row $i$ as a sum of
+    constants, a location skip (only $m_i$), a scale skip (only $s_i$) and an MLP (all
+    coefficients). The transformer then maps $y_i$ to $x_i$.
+  ],
+  placement: auto,
+) <fig:conditioner>
+]
+
+All learned parameters of the conditioners are regularized towards zero via their own ridge penalties added to the loss function, which we describe in the following section.
+
+@seyboldt2026preconditioninghamiltonianmontecarlo discusses the so-called "Chicken-and-Egg" problem of preconditioning MCMC: a good preconditioner requires good draws, but good draws require a good preconditioner. Similarly, the number of draws required to fit a preconditioner scales with the complexity of the preconditioner. We deal with this problem in a similar "bootstrapping" method as in @seyboldt2026preconditioninghamiltonianmontecarlo. We begin with a simple preconditioner, use this to get some reasonable draws, and gradually increase the complexity of the flow. The MLPs start with outputs close to zero. The first fits of a new flow fit only the sparse linear components of the conditioner, and later fits add the rest, starting from the identity in those directions.
 
 = Optimization
 
-Finding a stable way to optimize these maps was the main challenge of this
-method.
-
-During a warmup window we have a set of draws $y^((k))$ and corresponding scores
-$beta^((k))$, and we want to fit the map $F_theta$ to minimize the estimate of
-the Fisher divergence
+Finding a stable way to optimize the parameters $theta$ of these maps was the main challenge of this method. At a given iteration of the warmup phase, we have a set of draws $y^((k))$ and corresponding scores $beta^((k))$, and we want to fit the map $F_theta$ to minimize the estimate of the Fisher divergence from $q ~ cal(N)(0,I)$:
 $
   hat(D)_F (p_cal(A) \| q) =
   1 / N sum_k norm(r^((k)))^2
@@ -358,35 +344,21 @@ $
 where
 $
   alpha^((k)) = partial_x log p_cal(A)(x^((k)))
-  = J_F (x)^top (beta^((k)) - g^((k))),
+  = J_F (x^((k)))^top (beta^((k)) - g^((k))),
   quad
-  g = partial_y log abs(det J_(F^(-1))(y^((k))))
+  g^((k)) = partial_y log abs(det J_(F^(-1))(y^((k))))
 $ <scores>
 
 
-The parameters of the conditioners in $F$ can be optimized with first-order
-methods like Adam or L-BFGS, but they often tend to stall long before attaining a
-good minimum. But we can make more use of the problem structure: on the adapted
-space we have the metric of the standard normal, which we also use to define the
-Hamiltonian. The pullback of that to the parameters of $F$ gives us a natural
-metric on the parameter space. Since ours is a non-linear least squares
-problem, the Gauss–Newton approximation of the Hessian, $H_("GN") := J^T J$, is exactly that metric. 
-This motivates the use of the Levenberg–Marquardt (LM) algorithm to make use of 
-second-order information. At each step, LM solves the linear system 
+The conditioner parameters of $F$ can be optimized with first-order methods like Adam or L-BFGS, but these tend to stall long before attaining a good minimum. But we can make more use of the problem structure. Our loss function is the norm of the residual vector $r$, as measured in the Euclidean metric. (We use this metric since $p_(cal(A)) ~ cal(N)(0,I)$, and standard normal defines the Hamiltonian on $cal(A)$.) By pulling this metric back along the map $phi: theta -> r$, we define a natural metric $J^top J$ on $theta$-space, which defines a natural gradient there. One step along this direction is one iteration of the Gauss-Newton algorithm. We use the Levenberg-Marquardt (LM) algorithm, a Gauss-Newton variant. At each step, LM solves the linear system 
 $
 (J^T J + lambda I) delta = -J^T r
 $
-for $delta$, and sets $theta <- theta + delta$. Even for moderate problem sizes, $H_("GN")$ is
-too large to store, so we use conjugate gradients to solve this system.
-$H_("GN")$ has a natural block structure, where all
-parameters that belong to the conditioners of one posterior variable form a
-block. The blocks are small enough to store, and we use them as block-Jacobi preconditioners
-for the conjugate gradient solve.
+for $delta$, and sets $theta <- theta + delta$. Even for moderate problem sizes, $H_("GN")$ is too large to store, so we use the conjugate gradients method to solve this system. $H_("GN")$ has a natural block structure, where all parameters that belong to the conditioners of one posterior variable form a block. The blocks are small enough to store, and we use them as block-Jacobi preconditioners for the conjugate gradient solve.
 
 = Implementation
 
-The loss function itself already contains the Jacobian of $F$, so that gradients
-of the loss with respect to the parameters of $F$ use second order information.
+The loss function itself already contains the Jacobian of $F$, so the gradients of the loss with respect to the parameters of $F$ use second order information.
 As the loss function also makes heavy use of ragged arrays, it is not well-suited
 to current autodiff frameworks like Jax.
 
