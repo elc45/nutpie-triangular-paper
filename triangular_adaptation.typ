@@ -5,6 +5,7 @@
   numbering: "1",
 )
 #set par(justify: true)
+
 #set text(
   font: "Libertinus Serif",
   size: 11pt,
@@ -39,7 +40,24 @@
 
 #let inner(x, y) = $lr(angle.l #x, #y angle.r)$
 
-
+#show: body => {
+  if not body.has("children") { return body }
+  let out = ()
+  let after-eq = false
+  for c in body.children {
+    if after-eq {
+      if c.func() == parbreak {
+        after-eq = false
+      } else if c.func() != label and c.func() != metadata and c != [ ] {
+        out.push(h(-1em)) // must match first-line-indent amount
+        after-eq = false
+      }
+    }
+    out.push(c)
+    if c.func() == math.equation and c.block { after-eq = true }
+  }
+  out.join()
+}
 
 #align(center)[
   #title[Triangular transport adaptation in #text(size: 1em)[`nutpie`]]
@@ -95,21 +113,23 @@ Note that the transformation of each successive entry is a linear combination of
 Recall $F_i$ transforms $y_i$ so that $F^(-1)_i (y)_i tilde cal(N) (0, 1)$. Thus $B_(i j)$ can be interpreted as a 
 coefficient in the regression
 $
-y_i = Sigma_(j<i) B_(i j) y_j + epsilon_i, epsilon tilde cal(N)(0,1)
+y_i = Sigma_(j<i) B_(i j) y_j + epsilon, quad epsilon tilde cal(N)(0,1)
 $
-
 This interpretation plainly shows that $B_(i j)$ is zero exactly when $y_i perp y_j | (y_(< i) backslash y_j)$. If $B_(i j) != 0$, 
 then we say that the parameter $y_j$ is a _parent_ of parameter $y_i$. We denote 
 the set of parents of $y_i$ by
 $
   P(i) := {j < i : B_(i j) != 0}.
 $<def:parents>
-
+Equivalently, this process calculates each marginal conditional density in the factorization
+$
+p(y_0,y_1,dots,y_d) = p(y_d)p(y_(d-1)|y_d)p(y_(d-2)|y_(d-1),y_d)...p(y_0|y_(-0)).
+$<eq:factorization>
+$P(i)$ is the set of entries which must be conditioned on at $p(y_i|dot)$.
 Note that $Q_(i j) = 0$ implies $y_i perp y_j | y_(-(i,j))$, but it does _not_
 imply that $y_i perp y_j | (y_(< i) backslash y_j)$. This means
 that entries $B_(i j)$ can be nonzero even when $Q_(i j) = 0$. To understand where
-these extra nonzero entries of $B_(i j)$ appear, we can examine what happens 
-during the iterative process of marginalizing out the variables.
+these extra nonzero entries of $B_(i j)$ appear, we can look under the hood of the successive marginalization process.
 
 To get from the joint distribution of $y$ to the marginal distribution of $y_(-d)$, we integrate out the last parameter
 $y_d$. The precision of this marginal distribution is the $d-1 times d-1$ Schur complement of $y_d$ in $Q$:
@@ -133,10 +153,7 @@ where _fill_ is the set of new edges introduced during the successive marginaliz
 This process is exactly what is known as the _symbolic_ phase of a
 sparse Cholesky factorisation: $L$ is the Cholesky factor of $Q$ with the
 parameters eliminated from last to first, and the extra nonzeros at $B_(i j)$ where 
-$Q_(i j) = 0$ correspond to the fill. This process is akin to calculating each marginal in the factorization
-$
-p(y_0,y_1,dots,y_d) = p(y_d)p(y_(d-1)|y_d)p(y_(d-2)|y_(d-1),y_d)...p(y_0|y_(-0)).
-$<eq:factorization>
+$Q_(i j) = 0$ correspond to the fill.
 
 = Choosing the order
 
@@ -147,13 +164,10 @@ $h$ that is connected to "leaf" nodes $ell_1, dots, ell_k$, which are not connec
 $
 p(h)p(ell_1 | h) dots p(ell_k | h),
 $
-each consecutive multiplicand is conditioned on only one element, $h$. 
-If $h$ comes last, on the other hand, it is integrated out first. This connects all
-the leaves with each other and we get something like
+each consecutive multiplicand must be conditioned on only one element, $h$. If $h$ comes last, on the other hand, it is integrated out first. This connects all the leaves with each other and we get
 $
 p(ell_1)p(ell_2 | ell_1) dots p(ell_k | ell_(1 : k-1))p(h | ell_(1:k)).
 $
-
 Here, a leaf $ell_j$ has all earlier leaves as parents,
 and we have $k (k-1) \/ 2$ extra non-zero entries in $L$.
 
@@ -171,11 +185,11 @@ and we have $k (k-1) \/ 2$ extra non-zero entries in $L$.
 ) <fig:fill>
 ]
 
-Since the joint distribution of $y$ is invariant to the ordering of its constituent entries, this permits us to seek an assignment of $(y_i, y_j, ...)$ to $(0,...,d)$ such that the factorization represented by 
+Since the joint distribution of $y$ is invariant to the ordering of its constituent entries, this permits us to seek an assignment of $(y_i, y_j, ...)$ to $(0,...,d)$ such that the factorization
 $
 p(y_0,y_1,dots,y_d) = p(y_i)p(y_j|y_i)p(y_k|y_j,y_i)...p(y_l|y_(-l))
 $<eq:anyfactorization>
-has the sparsest corresponding $L$. This is the problem treated by a well-developed theory of sparse Cholesky factorizations. Algorithms computing standard fill-reducing orderings are provided by the METIS and AMD software libraries.
+has the sparsest corresponding $L$. This is the problem treated by a well-developed theory of sparse Cholesky factorizations. Algorithms computing standard "fill-reducing" orderings are provided software libraries such as METIS and AMD (@metis, @amd).
 
 = Nonlinear triangular maps
 
@@ -189,10 +203,7 @@ $
 $
 where $P(i)$ are a set of indices $j < i$. The reverse Cholesky factor is the map 
 where $y_(P(i))$ are the parents $P(i)$ as defined in @def:parents, and $S_i$ is the map in @eq:affine-map.
-For any absolutely continuous posterior with a given variable
-order, there is exactly one such transformation which maps to a standard normal 
-distribution, when $S_i$ is monotone increasing in its first argument.
-Clearly, the number of parameters in the map is a function of $Sigma_i |P(i)|$.
+For any absolutely continuous density with a given variable order, imposing the constraint that $S_i$ be monotone in its first argument yields exactly one such transformation which maps that density to a standard normal distribution. Clearly, the number of parameters in the map is a function of $Sigma_i |P(i)|$.
 
 Similarly, the graph $G$ we used to represent multivariate Gaussian distributions in the 
 previous section also has a generalization to any probabilistic graphical model, 
@@ -268,11 +279,7 @@ $
 
 = Choosing the transformer and conditioner
 
-We can control how expressive the preconditioner is by making choices about
-the transformer and the conditioner.
-
-Depending on the type of transformer we're using, $T$ will be parametrized differently. We will use 
-$pi_i$ to refer to the parameters of the transformer acting on $y_i$. 
+We can control the expressivity of the preconditioner by making choices about the transformer and the conditioner. Depending on the type of transformer we're using, $T$ will be parametrized differently. We will use $pi_i$ to refer to the parameters of the transformer acting on $y_i$. 
 
 #[
 #show figure.caption: set text(size: 8pt)
@@ -287,13 +294,8 @@ $pi_i$ to refer to the parameters of the transformer acting on $y_i$.
 ) <fig:conditioner>
 ]
 
-We support four transformers: affine, and three extensions from the sinh-arcsinh
-family: (`sas`, `asymmetric_sas`, `tangent_sas`). With a
-conditioner that is expressive enough, affine can already capture a lot of
-structure, but long or asymmetric tails are often a problem. The sinh-arcsinh family adds
-skewness and tail-weight coefficients. Each transformer keeps a location parameter $m$ and
-a scale parameter, $s$. In the affine case, the transformer is 
-an inverse affine map, and the conditioner is a linear function of the parents:
+`nutpie` supports four transformer types: `affine`, and three extensions from the sinh-arcsinh
+family: (`sas`, `asymmetric_sas`, `tangent_sas`). With a conditioner that is expressive enough, affine can already capture a lot of structure, but long or asymmetric tails are often a problem. The sinh-arcsinh family adds skewness and tail-weight coefficients. Each transformer keeps a location parameter $m$ and a scale parameter, $s$. In the affine case, the transformer is an inverse affine map, and the conditioner is a linear function of the parents:
 $
   T_"aff" (y; m, s) = "Affine"(e^s, m)^(-1)(y) = e^(-s) (y - m), \
   C(i, y_P(i)) = (m_i, s_i) = (mu_i + sum_(j in P(i)) B_(i j) (y_j - mu_j), -log d_i).
@@ -595,5 +597,7 @@ show in our previous paper @seyboldt2026preconditioninghamiltonianmontecarlo.
   placement: auto,
 ) <fig:split>
 ]
+
+#pagebreak()
 
 #bibliography("references.bib")
