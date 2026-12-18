@@ -382,7 +382,19 @@ We then need vector Jacobian products and Jacobian vector products of this
 residual evaluation. In addition, we need the diagonal blocks of the full
 Gauss-Newton matrix.
 
-todo: mention Takahashi's equation etc
+Each draw $y^((k))$ in the training set contributes one residual, $r$, to the loss function. (These can be computed in parallel.) Let $theta_i$ represent the parameters of the conditioner for $y_i$. The Gauss-Newton block for $theta_i$ is $J(theta_i)^top J(theta_i) = (1 / n) sum_(k=1)^n B^top Sigma[S_i, S_i] B$ where 
+$
+Sigma = (J_F^top J_F)^(-1), quad B = -partial / (partial theta_i) (J_F^top w + nabla_y log|det J_F|)_(S_i)
+$ where $S_i$ are the indices ${i union P(i)}$. Takahashi's equations (ref) provide a method of computing this "selected inverse" while avoiding inverting anything other than the diagonal of $J$. Let $delta_i$ be the $i$th diagonal entry of $J$. Observing that
+$
+delta_i Sigma_(i j) + sum_(p in P(i))A_(i p) Sigma_(p j) = 1 / delta_i  (bb(1)[i = j])
+$
+for all $j <= i$, we can evaluate the recurrence
+$
+  Sigma_(i q) = -1 / delta_i sum_p A_(i p) Sigma_(p q) \
+  Sigma_(i i) = (1 / delta_i - sum_p A_(i p) Sigma_(i p)) / (delta_i),
+$
+beginning with $i=0$. $A$ represents off diagonal entries of $J$: $A_(i p) = (delta x_i)/(delta y_p)$ 
 
 = The sparsity structure
 
