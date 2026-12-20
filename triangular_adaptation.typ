@@ -319,9 +319,7 @@ See @fig:conditioner.
 #figure(
   conditioner-diagram,
   caption: [
-    The conditioner computes the transformer coefficients $pi_i$ of row $i$ as a sum of
-    constants, a location skip (only $m_i$), a scale skip (only $s_i$) and an MLP (all
-    coefficients). The transformer then maps $y_i$ to $x_i$.
+    A conditioner computing the parameters of a `sas` transformer as the sum of the outputs of a location skip (only affecting $m_i$), a scale skip (only affecting $s_i$) and an MLP. The transformer then maps $y_i$ to $x_i$.
   ],
   placement: auto,
 ) <fig:conditioner>
@@ -368,33 +366,29 @@ iteration with verifiable results, but also decent run-time performance.
 
 To speed up the optimization we also made use of several ideas. The cost and
 parallelizability of $F$ depends heavily on the direction of evaluation:
-$F^(-1)$ (i.e., the map from the target space to the adapted space) can be
-evaluated fully in parallel. $F$ is at least partially sequential in nature. The
-evaluation of the residuals involves both directions: to evaluate @scores we need to map the
-posterior draws from $cal(T)$ to $cal(A)$, and apply the
-transposed Jacobian of $F$ to the scores. To avoid the full cost of the
-evaluation of $F$, we compute the sparse Jacobian $J_(F^(-1))$ during the pass
-through $F^(-1)$. Since $J_F = J_(F^(-1))^(-1)$, the backward pass then only
-needs to solve a sparse triangular linear system, which is much faster than a
-full $F$ evaluation.
+$F^(-1)$ (the map from the target space to the adapted space) can be
+evaluated fully in parallel. $F$ is at least partially sequential in nature. The evaluation of the residuals involves both directions: to evaluate @scores we need to map the posterior draws from $cal(T)$ to $cal(A)$, and apply the transposed Jacobian of $F$ to the scores. To avoid the full cost of the evaluation of $F$, we compute the sparse Jacobian $J_(F^(-1))$ during the pass through $F^(-1)$. Since $J_F = J_(F^(-1))^(-1)$, the backward pass then only needs to solve a sparse triangular linear system, which is much faster than a full $F$ evaluation.
 
 We then need vector Jacobian products and Jacobian vector products of this
 residual evaluation. In addition, we need the diagonal blocks of the full
 Gauss-Newton matrix.
 
-Each draw $y^((k))$ in the training set contributes one residual, $r$, to the loss function. (These can be computed in parallel.) Let $theta_i$ represent the parameters of the conditioner for $y_i$. The Gauss-Newton block for $theta_i$ is $J(theta_i)^top J(theta_i) = (1 / n) sum_(k=1)^n B^top Sigma[S_i, S_i] B$ where 
+Let $theta_i$ represent the parameters of the conditioner for $y_i$. The Gauss-Newton block for $theta_i$ is 
 $
-Sigma = (J_F^top J_F)^(-1), quad B = -partial / (partial theta_i) (J_F^top w + nabla_y log|det J_F|)_(S_i)
-$ where $S_i$ are the indices ${i union P(i)}$. Takahashi's equations (ref) provide a method of computing this "selected inverse" while avoiding inverting anything other than the diagonal of $J$. Let $delta_i$ be the $i$th diagonal entry of $J$. Observing that
+J(theta_i)^top J(theta_i) = (1 / N) sum_(k=1)^N B^top Sigma_[S_i, S_i] B,
+$<eq:blockgn> where 
 $
-delta_i Sigma_(i j) + sum_(p in P(i))A_(i p) Sigma_(p j) = 1 / delta_i  (bb(1)[i = j])
+Sigma = (J_(F^(-1))^top J_(F^(-1)))^(-1), quad B = -partial / (partial theta_i) (J_F^top beta^((k)) + nabla_x log|det J_F|)_(S_i)
+$ where $S_i$ are the indices ${i union P(i)}$. Takahashi's equations (@takahashi1973formation, @erisman1975computing) provide a method of computing this "selected inverse" while avoiding inverting anything other than the diagonal of $J_(F^(-1))$. Let $delta_i$ be the $i$th diagonal entry of $J_(F^(-1))$. We have the matrix identity $J_(F^(-1)) Sigma = J_(F^(-1))^(-top)$. Since $J_(F^(-1))$ is lower triangular, $J_(F^(-1))^(-top)$ must be upper triangular, implying $(J_(F^(-1)))_(i j)^(-top) = 1 / delta_i  (bb(1)[i = j])$ for $j <= i.$ Therefore
 $
-for all $j <= i$, we can evaluate the recurrence
+(J_(F^(-1)) Sigma)_(i j) = delta_i Sigma_(i j) + sum_(p in P(i))(J_(F^(-1)))_(i p) Sigma_(p j) = 1 / delta_i  (bb(1)[i = j])
+$<eq:takahashi>
+Solving @eq:takahashi for $Sigma_(i j)$ gives the recurrence
 $
-  Sigma_(i q) = -1 / delta_i sum_p A_(i p) Sigma_(p q) \
-  Sigma_(i i) = (1 / delta_i - sum_p A_(i p) Sigma_(i p)) / (delta_i),
+  Sigma_(i q) = -1 / delta_i sum_(p in P(i)) (J_(F^(-1)))_(i p) Sigma_(p q) quad (q in P(i))\
+  Sigma_(i i) = 1 / delta_i (1 / delta_i - sum_(p in P(i)) (J_(F^(-1)))_(i p) Sigma_(i p)),
 $
-beginning with $i=0$. $A$ represents off diagonal entries of $J$: $A_(i p) = (delta x_i)/(delta y_p)$ 
+beginning with $i=0$.  
 
 = The sparsity structure
 
