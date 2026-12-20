@@ -189,7 +189,7 @@ Since the joint distribution of $y$ is invariant to the ordering of its constitu
 $
 p(y_0,y_1,dots,y_d) = p(y_i)p(y_j|y_i)p(y_k|y_j,y_i)...p(y_l|y_(-l))
 $<eq:anyfactorization>
-has the sparsest corresponding $L$. This is the problem treated by a well-developed theory of sparse Cholesky factorizations. Algorithms computing standard "fill-reducing" orderings are provided software libraries such as METIS and AMD (@metis, @amd).
+has the sparsest corresponding $L$. This is the problem treated by a well-developed theory of sparse Cholesky factorizations. Algorithms computing standard "fill-reducing" orderings are provided in software libraries such as METIS and AMD (@metis, @amd).
 
 = Nonlinear triangular maps
 
@@ -261,7 +261,7 @@ $C$ that computes the coefficients of $T$ from the parents of $y_i$:
 $
   S_i (y_i, y_P(i)) = T(y_i; C (i, y_P(i))).
 $
-In `nutpie`'s architecture, $C$ is in fact the sum of several components $C_k$ whose outputs add
+In `nutpie`'s flow architecture, $C$ is in fact the sum of several components $C_k$ whose outputs add
 together to give the transformer coefficients:
 $C (i, y_P(i)) = sum_k C_k (i, y_P(i))$. See @fig:slices.
 
@@ -356,39 +356,32 @@ for $delta$, and sets $theta <- theta + delta$. Even for moderate problem sizes,
 
 = Implementation
 
-The loss function itself already contains the Jacobian of $F$, so the gradients of the loss with respect to the parameters of $F$ use second order information.
-As the loss function also makes heavy use of ragged arrays, it is not well-suited
-to current autodiff frameworks like Jax.
+The loss function itself already contains the Jacobian of $F$, so the gradients of the loss with respect to the parameters of $F$ use second order information. As the loss function also makes heavy use of ragged arrays, it is not well-suited to current autodiff frameworks like Jax. We used a combination of hand-written Jax code as reference and partially LLM-generated code for the derivatives in Rust. This allowed us reasonably quick iteration with verifiable results, but also decent run-time performance.
 
-We used a combination of hand-written Jax code as reference and partially-LLM
-generated code for the derivatives in Rust. This allowed us reasonably quick
-iteration with verifiable results, but also decent run-time performance.
+=== residual evaluation
+We need vector Jacobian products and Jacobian vector products of this
+residual evaluation. As we mentioned earlier, the cost and parallelizability of $F$ depends heavily on the direction of evaluation: $F^(-1)$ (the map from the target space to the adapted space) can be evaluated fully in parallel, but $F$ is at least partially sequential in nature. The evaluation of the residuals involves both directions: to evaluate @scores we need to map the posterior draws from $cal(T)$ to $cal(A)$, and we also need to apply the transposed Jacobian of $F$ to the target scores $beta$ to get the scores $alpha$ on $cal(A)$. To avoid a sequential evaluation of $F$ for this second item, we instead compute the sparse Jacobian $J_(F^(-1))$ during the pass through $F^(-1)$. Since $J_F = J_(F^(-1))^(-1)$, computing $alpha$ in @scores is the same as solving the sparse triangular system $J_(F^(-1))^(-top) alpha = beta - g$.
 
-To speed up the optimization we also made use of several ideas. The cost and
-parallelizability of $F$ depends heavily on the direction of evaluation:
-$F^(-1)$ (the map from the target space to the adapted space) can be
-evaluated fully in parallel. $F$ is at least partially sequential in nature. The evaluation of the residuals involves both directions: to evaluate @scores we need to map the posterior draws from $cal(T)$ to $cal(A)$, and apply the transposed Jacobian of $F$ to the scores. To avoid the full cost of the evaluation of $F$, we compute the sparse Jacobian $J_(F^(-1))$ during the pass through $F^(-1)$. Since $J_F = J_(F^(-1))^(-1)$, the backward pass then only needs to solve a sparse triangular linear system, which is much faster than a full $F$ evaluation.
-
-We then need vector Jacobian products and Jacobian vector products of this
-residual evaluation. In addition, we need the diagonal blocks of the full
-Gauss-Newton matrix.
-
-Let $theta_i$ represent the parameters of the conditioner for $y_i$. The Gauss-Newton block for $theta_i$ is 
+=== Gauss-Newton evaluation
+In addition, we need diagonal blocks of the full
+Gauss-Newton matrix. Let $theta_i$ represent the parameters of the conditioner for $y_i$. The Gauss-Newton block for $theta_i$ is 
 $
-J(theta_i)^top J(theta_i) = (1 / N) sum_(k=1)^N B^top Sigma_[S_i, S_i] B,
+J(theta_i)^top J(theta_i) = (1 / N) sum_(k=1)^N (B^((k)))^top Sigma^((k))_[S_i, S_i] B^((k)),
 $<eq:blockgn> where 
 $
-Sigma = (J_(F^(-1))^top J_(F^(-1)))^(-1), quad B = -partial / (partial theta_i) (J_F^top beta^((k)) + nabla_x log|det J_F|)_(S_i)
-$ where $S_i$ are the indices ${i union P(i)}$. Takahashi's equations (@takahashi1973formation, @erisman1975computing) provide a method of computing this "selected inverse" while avoiding inverting anything other than the diagonal of $J_(F^(-1))$. Let $delta_i$ be the $i$th diagonal entry of $J_(F^(-1))$. We have the matrix identity $J_(F^(-1)) Sigma = J_(F^(-1))^(-top)$. Since $J_(F^(-1))$ is lower triangular, $J_(F^(-1))^(-top)$ must be upper triangular, implying $(J_(F^(-1)))_(i j)^(-top) = 1 / delta_i  (bb(1)[i = j])$ for $j <= i.$ Therefore
+Sigma^((k)) := (J_(F^(-1))^top J_(F^(-1)))^(-1), quad B^((k)) := (J_(F^(-1))^top (partial r) / (partial theta_i))_(S_i)
+$ where $S_i$ are the indices ${i union P(i)}$. Note that $J_(F^(-1))$ depends on $theta$, and therefore cannot be reused across LM iterations.
+
+Takahashi's equations (@takahashi1973formation, @erisman1975computing) provide a method of computing the "selected inverse" $Sigma^((k))_[S_i, S_i]$ while avoiding inverting anything other than the diagonal of $J_(F^(-1))$. Let $delta_i$ be the $i$th diagonal entry of $J_(F^(-1))$. We have the matrix identity $J_(F^(-1)) Sigma = J_(F^(-1))^(-top)$. Since $J_(F^(-1))$ is lower triangular, $J_(F^(-1))^(-top)$ must be upper triangular, implying $(J_(F^(-1))^(-top))_(i j)= 1 / delta_i  (bb(1)[i = j])$ for $j <= i.$ Therefore
 $
 (J_(F^(-1)) Sigma)_(i j) = delta_i Sigma_(i j) + sum_(p in P(i))(J_(F^(-1)))_(i p) Sigma_(p j) = 1 / delta_i  (bb(1)[i = j])
 $<eq:takahashi>
-Solving @eq:takahashi for $Sigma_(i j)$ gives the recurrence
+The first equality holds by the rules of matrix multiplication. Solving the second equality of @eq:takahashi for $Sigma_(i j)$ gives the recurrence
 $
   Sigma_(i q) = -1 / delta_i sum_(p in P(i)) (J_(F^(-1)))_(i p) Sigma_(p q) quad (q in P(i))\
   Sigma_(i i) = 1 / delta_i (1 / delta_i - sum_(p in P(i)) (J_(F^(-1)))_(i p) Sigma_(i p)),
 $
-beginning with $i=0$.  
+beginning with $i=1$.  
 
 = The sparsity structure
 
