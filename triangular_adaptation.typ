@@ -90,30 +90,26 @@ to nonlinear transformations.
 
 = Triangular linear maps
 Let's start by assuming a $d$-dimensional Gaussian distribution, with mean
-$mu$ and precision $Q := Sigma^(-1)$, over a vector of parameters $y = (y_0,...,y_d)^top$.
+$mu$ and precision $Q := Sigma^(-1)$, over a vector of parameters $y = (y_1,...,y_d)^top$.
 The Gaussian precision matrix has a nice property that $Q_(i j) = 0$ when $y_i perp y_j | y_(-(i,j))$ (conditional independence). 
 It will be useful shortly to also represent our Gaussian as a graph $G$ with a set of nodes 
 $y_i$ and a set of edges $E(G)$ where $(i,j) in E(G)$ when $Q_(i j) != 0$.
 
-The standard target of preconditioning is a linear map $F$ that transforms the posterior into a standard
-normal distribution. Any factorization $L^top L = Q$ gives a linear map $F(y) = L^(-1) y + mu$ 
-that does this. By restricting $L$ to be lower triangular with a positive diagonal, the choice becomes 
-unique, and $L^top L = Q$ is the (reversed) Cholesky factorization of $Q$. 
+The standard target of preconditioning is a linear map $F^(-1)$ that transforms the posterior into a standard normal distribution. Any factorization $L^top L = Q$ gives a linear map $F(x) = L^(-1) x + mu$ whose inverse does this. By restricting $L$ to be lower triangular with a positive diagonal, the choice becomes unique, and $L^top L = Q$ is the (reversed) Cholesky factorization of $Q$. 
 
 We can write $L = D (I - B)$, with $D$ positive diagonal and
 $B$ strictly lower triangular, and read off our preconditioner $F^(-1)(y) = D (I - B) (y -
 mu)$ row by row: letting $"Affine"(sigma, nu)(y) := sigma y + nu$, we can evaluate $F^(-1)$
 at each entry of $y$ as
 $
-  F^(-1)_i (y_i) = "Affine"(sigma_i, nu_i)^(-1)(y_i), quad
+  F^(-1)(y)_i = "Affine"(sigma_i, nu_i)^(-1)(y_i), quad
   sigma_i = D_i^(-1), quad
   nu_i = mu_i + sum_(j < i) B_(i j) (y_j - mu_j).
 $<eq:affine-map>
 Note that the transformation of each successive entry is a linear combination of previous entries.
-Recall $F_i$ transforms $y_i$ so that $F^(-1)_i (y)_i tilde cal(N) (0, 1)$. Thus $B_(i j)$ can be interpreted as a 
-coefficient in the regression
+Recall $F^(-1)$ transforms $y$ such that $F^(-1)(y)_i tilde cal(N) (0, 1)$. Thus $B_(i j)$ can be interpreted as a coefficient in the regression
 $
-y_i = Sigma_(j<i) B_(i j) y_j + epsilon, quad epsilon tilde cal(N)(0,1)
+y_i = sum_(j<i) B_(i j) y_j + epsilon, quad epsilon tilde cal(N)(0,D_i^(-1))
 $
 This interpretation plainly shows that $B_(i j)$ is zero exactly when $y_i perp y_j | (y_(< i) backslash y_j)$. If $B_(i j) != 0$, 
 then we say that the parameter $y_j$ is a _parent_ of parameter $y_i$. We denote 
@@ -123,7 +119,7 @@ $
 $<def:parents>
 Equivalently, this process calculates each marginal conditional density in the factorization
 $
-p(y_0,y_1,dots,y_d) = p(y_d)p(y_(d-1)|y_d)p(y_(d-2)|y_(d-1),y_d)...p(y_0|y_(-0)).
+p(y_1,y_2,dots,y_d) = p(y_1)p(y_2|y_1)p(y_3|y_2,y_1)...p(y_d|y_(-d)).
 $<eq:factorization>
 $P(i)$ is the set of entries which must be conditioned on at $p(y_i|dot)$.
 Note that $Q_(i j) = 0$ implies $y_i perp y_j | y_(-(i,j))$, but it does _not_
@@ -216,10 +212,7 @@ $y_i$ and $y_j$ in the Markov network must be connected. The concept of fill als
 transfers directly: these are the edges that are added to the Markov network  during the process of 
 successive marginalization. (@3291125.3309628)
 
-Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature
-uses the structural sparsity of the Hessian to derive a parameter ordering for the 
-nonlinear triangular map which requires the least number of triangular map parameters.
-The sparsity pattern is determined from the Hessians at four randomly sampled points before any sampling.
+Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature learns a triangular map $F^(-1): cal(T) -> cal(A)$ from the target measure to a standard normal. It uses the structural sparsity of the Hessian to derive a parameter ordering for $F^(-1)$ which requires the least number of triangular map parameters. The sparsity pattern is determined from the Hessians at four randomly sampled points before any sampling.
 
 Our star-graph example above motivates the principle that parameters that interact with 
 many others should come early in the factorization. Hierarchical scale parameters are a 
@@ -234,11 +227,7 @@ reason, `nutpie` supports overrides, that allow users to force important
 hyperparameters to come first in the elimination order, even if it increases
 fill-in.
 
-The parameter order also determines how sequential the map $F$ is. The inverse $F^(-1)$ is always
-fully parallelizable across variables, but in evaluating $F$ itself, the computation of $F(y_i)$ 
-requires the values of $F(y_(P(i)))$. The _level_ of a parameter
-is the length of its longest chain of parents, and the number of levels is the
-parallel depth of evaluating $F$. The Eight Schools model has three.
+The parameter order also determines how sequential the forward map $F$ is. The inverse $F^(-1)$ is always fully parallelizable across variables; the entire vector $y$ is the input, so all its entries are available. But in evaluating $F$ itself, the computation of $y_i=F(x)_i$ requires the values $y_(P(i))=F(x)_(P(i))$. The _level_ of a parameter is the length of its longest chain of parents, and the number of levels is the parallel depth of evaluating $F$. The Eight Schools model has three.
 
 #[
 #show figure.caption: set text(size: 8pt)
@@ -338,7 +327,7 @@ $
   := 1 / N sum_k norm(alpha^((k)) + x^((k)))^2,
   quad
   x^((k)) = F^(-1)(y^((k)))
-$
+$<eq:resids>
 where
 $
   alpha^((k)) = partial_x log p_cal(A)(x^((k)))
@@ -358,9 +347,11 @@ for $delta$, and sets $theta <- theta + delta$. Even for moderate problem sizes,
 
 The loss function itself already contains the Jacobian of $F$, so the gradients of the loss with respect to the parameters of $F$ use second order information. As the loss function also makes heavy use of ragged arrays, it is not well-suited to current autodiff frameworks like Jax. We used a combination of hand-written Jax code as reference and partially LLM-generated code for the derivatives in Rust. This allowed us reasonably quick iteration with verifiable results, but also decent run-time performance.
 
-=== residual evaluation
-We need vector Jacobian products and Jacobian vector products of this
-residual evaluation. As we mentioned earlier, the cost and parallelizability of $F$ depends heavily on the direction of evaluation: $F^(-1)$ (the map from the target space to the adapted space) can be evaluated fully in parallel, but $F$ is at least partially sequential in nature. The evaluation of the residuals involves both directions: to evaluate @scores we need to map the posterior draws from $cal(T)$ to $cal(A)$, and we also need to apply the transposed Jacobian of $F$ to the target scores $beta$ to get the scores $alpha$ on $cal(A)$. To avoid a sequential evaluation of $F$ for this second item, we instead compute the sparse Jacobian $J_(F^(-1))$ during the pass through $F^(-1)$. Since $J_F = J_(F^(-1))^(-1)$, computing $alpha$ in @scores is the same as solving the sparse triangular system $J_(F^(-1))^(-top) alpha = beta - g$.
+=== Residual evaluation
+As mentioned earlier, the cost and parallelizability of $F$ depends heavily on the direction of evaluation: $F^(-1)$ (the map from the target space to the adapted space) can be evaluated fully in parallel, but $F$ is at least partially sequential in nature. The evaluation of the residuals @eq:resids involves both directions: to evaluate @scores we need to map the posterior draws from $cal(T)$ to $cal(A)$, and we also need to apply the transposed Jacobian of $F$ to the target scores $beta$ to get the scores $alpha$ on $cal(A)$. A naive evaluation of $J_F$ would require a pass through $F$. We instead compute the sparse Jacobian $J_(F^(-1))$ during the pass through $F^(-1)$ that is done to compute $x^((k))$. Since $J_F = J_(F^(-1))^(-1)$, computing $alpha$ in @scores is the same as solving the sparse triangular system 
+$
+J_(F^(-1))^(-top) alpha = beta - g.
+$
 
 === Gauss-Newton evaluation
 In addition, we need diagonal blocks of the full
