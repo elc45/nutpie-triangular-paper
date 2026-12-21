@@ -212,7 +212,7 @@ $y_i$ and $y_j$ in the Markov network must be connected. The concept of fill als
 transfers directly: these are the edges that are added to the Markov network  during the process of 
 successive marginalization. (@3291125.3309628)
 
-Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature learns a triangular map $F^(-1): cal(T) -> cal(A)$ from the target measure to a standard normal. It uses the structural sparsity of the Hessian to derive a parameter ordering for $F^(-1)$ which requires the least number of triangular map parameters. The sparsity pattern is determined from the Hessians at four randomly sampled points before any sampling.
+Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature learns a triangular map $F^(-1): cal(T) -> cal(A)$ from the target measure to a standard normal. It uses the structural sparsity of the Hessian to derive a parameter ordering for $F^(-1)$ which requires the least number of map parameters. The sparsity pattern is determined from the Hessians at four randomly sampled points before any sampling.
 
 Our star-graph example above motivates the principle that parameters that interact with 
 many others should come early in the factorization. Hierarchical scale parameters are a 
@@ -227,7 +227,7 @@ reason, `nutpie` supports overrides, that allow users to force important
 hyperparameters to come first in the elimination order, even if it increases
 fill-in.
 
-The parameter order also determines how sequential the forward map $F$ is. The inverse $F^(-1)$ is always fully parallelizable across variables; the entire vector $y$ is the input, so all its entries are available. But in evaluating $F$ itself, the computation of $y_i=F(x)_i$ requires the values $y_(P(i))=F(x)_(P(i))$. The _level_ of a parameter is the length of its longest chain of parents, and the number of levels is the parallel depth of evaluating $F$. The Eight Schools model has three.
+The parameter order also determines how sequential the forward map $F$ is. The inverse $F^(-1)$ is always fully parallelizable across variables; the entire vector $y$ is the input, so all its entries are available. But in evaluating $F$ itself, the computation of $y_i=F(x)_i$ requires $P(y_i)$. The _level_ of a parameter is 0 if it has no parents, and otherwise one more than the largest level among its parents. The number of levels a model has is the parallel depth of evaluating $F$. The Eight Schools model has three.
 
 #[
 #show figure.caption: set text(size: 8pt)
@@ -337,9 +337,9 @@ $
 $ <scores>
 
 
-The conditioner parameters of $F$ can be optimized with first-order methods like Adam or L-BFGS, but these tend to stall long before attaining a good minimum. But we can make more use of the problem structure. Our loss function is the norm of the residual vector $r$, as measured in the Euclidean metric. (We use this metric since $p_(cal(A)) ~ cal(N)(0,I)$, and standard normal defines the Hamiltonian on $cal(A)$.) By pulling this metric back along the map $phi: theta -> r$, we define a natural metric $J^top J$ on $theta$-space, which defines a natural gradient there. One step along this direction is one iteration of the Gauss-Newton algorithm. We use the Levenberg-Marquardt (LM) algorithm, a Gauss-Newton variant. At each step, LM solves the linear system 
+The conditioner parameters of $F^(-1)$ can be optimized with first-order methods like Adam or L-BFGS, but these tend to stall long before attaining a good minimum. But we can make more use of the problem structure. Our loss function is the norm of the residual vector $r$, as measured in the Euclidean metric. (We use this metric since $p_(cal(A)) ~ cal(N)(0,I)$, and standard normal defines the Hamiltonian on $cal(A)$.) By pulling this metric back along the map $phi: theta -> r$, we define a natural metric $cal(J)^top cal(J)$ on $theta$-space, which defines a natural gradient there. One step along this direction is one iteration of the Gauss-Newton algorithm. We use the Levenberg-Marquardt (LM) algorithm, a Gauss-Newton variant. At each step, LM solves the linear system 
 $
-(J^T J + lambda I) delta = -J^T r
+(cal(J)^T cal(J) + lambda I) delta = -cal(J)^T r
 $
 for $delta$, and sets $theta <- theta + delta$. Even for moderate problem sizes, $H_("GN")$ is too large to store, so we use the conjugate gradients method to solve this system. $H_("GN")$ has a natural block structure, where all parameters that belong to the conditioners of one posterior variable form a block. The blocks are small enough to store, and we use them as block-Jacobi preconditioners for the conjugate gradient solve.
 
@@ -348,7 +348,7 @@ for $delta$, and sets $theta <- theta + delta$. Even for moderate problem sizes,
 The loss function itself already contains the Jacobian of $F$, so the gradients of the loss with respect to the parameters of $F$ use second order information. As the loss function also makes heavy use of ragged arrays, it is not well-suited to current autodiff frameworks like Jax. We used a combination of hand-written Jax code as reference and partially LLM-generated code for the derivatives in Rust. This allowed us reasonably quick iteration with verifiable results, but also decent run-time performance.
 
 === Residual evaluation
-As mentioned earlier, the cost and parallelizability of $F$ depends heavily on the direction of evaluation: $F^(-1)$ (the map from the target space to the adapted space) can be evaluated fully in parallel, but $F$ is at least partially sequential in nature. The evaluation of the residuals @eq:resids involves both directions: to evaluate @scores we need to map the posterior draws from $cal(T)$ to $cal(A)$, and we also need to apply the transposed Jacobian of $F$ to the target scores $beta$ to get the scores $alpha$ on $cal(A)$. A naive evaluation of $J_F$ would require a pass through $F$. We instead compute the sparse Jacobian $J_(F^(-1))$ during the pass through $F^(-1)$ that is done to compute $x^((k))$. Since $J_F = J_(F^(-1))^(-1)$, computing $alpha$ in @scores is the same as solving the sparse triangular system 
+As mentioned earlier, the cost and parallelizability of $F$ depends heavily on the direction of evaluation: $F^(-1)$ can be evaluated fully in parallel, but $F$ is at least partially sequential in nature. The evaluation of the residuals @eq:resids involves both directions: to evaluate @scores we need to map the posterior draws from $cal(T)$ to $cal(A)$, and we also need to apply the transposed Jacobian of $F$ to the target scores $beta$ to get the scores $alpha$ on $cal(A)$. A naive evaluation of $J_F$ would require a pass through $F$. We instead compute the sparse Jacobian $J_(F^(-1))$ during the pass through $F^(-1)$ that is done to compute $x^((k))$. Since $J_F = J_(F^(-1))^(-1)$, we can compute $alpha$ in @scores as the solution to the sparse triangular system 
 $
 J_(F^(-1))^(-top) alpha = beta - g.
 $
