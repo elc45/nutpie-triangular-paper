@@ -285,15 +285,12 @@ A single `sas` layer is a smooth, monotone map built by applying `asinh`,
 affinely changing its output, and applying `sinh` again. In the generative
 direction, from an adapted value $x$ to a target value $y$, it is
 $
-  T_"sas" (x; pi) := T(y; m, s, alpha, beta, nu) = m + 2 s / gamma sinh(gamma "asinh"((x - nu) / 2) + 2 log delta), \
+  T_"sas" (y; pi) := T(y; m, s, alpha, beta, nu) = m + 2 s / gamma sinh(gamma "asinh"((y - nu) / 2) + 2 log delta), \
   gamma = exp("asinh"(alpha)), quad delta = exp("asinh"(beta)), quad
   s = exp(kappa "asinh"(sigma / kappa)).
 $
 Here $m$ and $nu$ are output and input shifts, $s$ is a positive scale, $gamma$
-controls tail weight, and $delta$ controls skewness. $kappa$ is a fixed hyperparameter 
-that prevents exponential blowup of the scale for large inputs. By
-default, $kappa = 3$. $T_"sas"$ is monotone in $x$, and setting all parameters 
-to zero gives $T_"sas" (x) = x$. Stacking `sas` layers composes these monotone shape changes. 
+controls tail weight, and $delta$ controls skewness. $kappa$ is a fixed hyperparameter that prevents exponential blowup of the scale for large inputs. By default, $kappa = 3$. $T_"sas"$ is monotone in $y$, and setting all parameters to zero gives $T_"sas" (y) = y$. Stacking `sas` layers composes these monotone shape changes. 
 
 Using `asymmetric_sas` allows the tail weight parameter $gamma$ to differ on either side of a center, while `tangent_sas` uses an alternative centered parameterization of the skew and tail weight.
 
@@ -337,33 +334,33 @@ $
 $ <scores>
 
 
-The conditioner parameters of $F^(-1)$ can be optimized with first-order methods like Adam or L-BFGS, but these tend to stall long before attaining a good minimum. But we can make more use of the problem structure. Our loss function is the norm of the residual vector $r$, as measured in the Euclidean metric. (We use this metric since $p_(cal(A)) ~ cal(N)(0,I)$, and standard normal defines the Hamiltonian on $cal(A)$.) By pulling this metric back along the map $phi: theta -> r$, we define a natural metric $cal(J)^top cal(J)$ on $theta$-space, which defines a natural gradient there. One step along this direction is one iteration of the Gauss-Newton algorithm. We use the Levenberg-Marquardt (LM) algorithm, a Gauss-Newton variant. At each step, LM solves the linear system 
+The conditioner parameters of $F^(-1)$ can be optimized with first-order methods like Adam or L-BFGS, but these tend to stall long before attaining a good minimum. But we can make more use of the problem structure. Our loss function is the norm of the residual vector $r$, as measured in the Euclidean metric. (We use this metric since $p_(cal(A)) ~ cal(N)(0,I)$, and the standard normal defines the Hamiltonian on $cal(A)$.) By pulling this metric back along the map $phi.alt: theta -> r$, we obtain a natural metric $cal(J)^top cal(J)$ on $theta$-space, with $cal(J) = partial phi.alt$. This defines a natural gradient on $theta$-space. One step in the direction of this gradient is one iteration of the Gauss-Newton algorithm. We use the Levenberg-Marquardt (LM) algorithm, a Gauss-Newton variant. At each step, LM solves the linear system 
 $
 (cal(J)^T cal(J) + lambda I) delta = -cal(J)^T r
 $
-for $delta$, and sets $theta <- theta + delta$. Even for moderate problem sizes, $H_("GN")$ is too large to store, so we use the conjugate gradients method to solve this system. $H_("GN")$ has a natural block structure, where all parameters that belong to the conditioners of one posterior variable form a block. The blocks are small enough to store, and we use them as block-Jacobi preconditioners for the conjugate gradient solve.
+for $delta$, and sets $theta <- theta + delta$. Even for moderate problem sizes, $cal(J)^T cal(J)$ is too large to store, so we use the conjugate gradients method to solve this system. It also has a natural block structure, where all entries corresponding to conditioner parameters for one model variable form a block. These blocks are small enough to store, and we use them as block-Jacobi preconditioners for the conjugate gradient solve.
 
 = Implementation
 
-The loss function itself already contains the Jacobian of $F$, so the gradients of the loss with respect to the parameters of $F$ use second order information. As the loss function also makes heavy use of ragged arrays, it is not well-suited to current autodiff frameworks like Jax. We used a combination of hand-written Jax code as reference and partially LLM-generated code for the derivatives in Rust. This allowed us reasonably quick iteration with verifiable results, but also decent run-time performance.
+The loss function itself already contains the Jacobian of $F$, so the gradients of the loss with respect to the parameters of $F$ use second order information. As the loss function also makes heavy use of ragged arrays, it is not well-suited to current autodiff frameworks like Jax. We used a combination of hand-written Jax code as reference and partially LLM-generated code for the derivatives in Rust.
 
 === Residual evaluation
 As mentioned earlier, the cost and parallelizability of $F$ depends heavily on the direction of evaluation: $F^(-1)$ can be evaluated fully in parallel, but $F$ is at least partially sequential in nature. The evaluation of the residuals @eq:resids involves both directions: to evaluate @scores we need to map the posterior draws from $cal(T)$ to $cal(A)$, and we also need to apply the transposed Jacobian of $F$ to the target scores $beta$ to get the scores $alpha$ on $cal(A)$. A naive evaluation of $J_F$ would require a pass through $F$. We instead compute the sparse Jacobian $J_(F^(-1))$ during the pass through $F^(-1)$ that is done to compute $x^((k))$. Since $J_F = J_(F^(-1))^(-1)$, we can compute $alpha$ in @scores as the solution to the sparse triangular system 
 $
-J_(F^(-1))^(-top) alpha = beta - g.
+J_(F^(-1))^(top) alpha = beta - g.
 $
 
 === Gauss-Newton evaluation
 In addition, we need diagonal blocks of the full
 Gauss-Newton matrix. Let $theta_i$ represent the parameters of the conditioner for $y_i$. The Gauss-Newton block for $theta_i$ is 
 $
-J(theta_i)^top J(theta_i) = (1 / N) sum_(k=1)^N (B^((k)))^top Sigma^((k))_[S_i, S_i] B^((k)),
+cal(J)(theta_i)^top cal(J)(theta_i) = (1 / N) sum_(k=1)^N (B^((k)))^top Sigma^((k))_[S(i), S(i)] B^((k)),
 $<eq:blockgn> where 
 $
-Sigma^((k)) := (J_(F^(-1))^top J_(F^(-1)))^(-1), quad B^((k)) := (J_(F^(-1))^top (partial r) / (partial theta_i))_(S_i)
-$ where $S_i$ are the indices ${i union P(i)}$. Note that $J_(F^(-1))$ depends on $theta$, and therefore cannot be reused across LM iterations.
+Sigma^((k)) := (J_(F^(-1))^top J_(F^(-1)))^(-1), quad B^((k)) := (J_(F^(-1))^top (partial r^((k))) / (partial theta_i))_(S(i))
+$ where $S(i)$ are the indices ${i union P(i)}$. Note that $J_(F^(-1))$ depends on $theta$, and therefore cannot be reused across LM iterations.
 
-Takahashi's equations (@takahashi1973formation, @erisman1975computing) provide a method of computing the "selected inverse" $Sigma^((k))_[S_i, S_i]$ while avoiding inverting anything other than the diagonal of $J_(F^(-1))$. Let $delta_i$ be the $i$th diagonal entry of $J_(F^(-1))$. We have the matrix identity $J_(F^(-1)) Sigma = J_(F^(-1))^(-top)$. Since $J_(F^(-1))$ is lower triangular, $J_(F^(-1))^(-top)$ must be upper triangular, implying $(J_(F^(-1))^(-top))_(i j)= 1 / delta_i  (bb(1)[i = j])$ for $j <= i.$ Therefore
+Takahashi's equations (@takahashi1973formation, @erisman1975computing) provide a method of computing the "selected inverse" $Sigma^((k))_[S(i), S(i)]$ while avoiding inverting anything other than the diagonal of $J_(F^(-1))$. Let $delta_i$ be the $i$th diagonal entry of $J_(F^(-1))$. We have the matrix identity $J_(F^(-1)) Sigma = J_(F^(-1))^(-top)$. Since $J_(F^(-1))$ is lower triangular, $J_(F^(-1))^(-top)$ must be upper triangular, implying $(J_(F^(-1))^(-top))_(i j)= 1 / delta_i  (bb(1)[i = j])$ for $j <= i.$ Therefore
 $
 (J_(F^(-1)) Sigma)_(i j) = delta_i Sigma_(i j) + sum_(p in P(i))(J_(F^(-1)))_(i p) Sigma_(p j) = 1 / delta_i  (bb(1)[i = j])
 $<eq:takahashi>
