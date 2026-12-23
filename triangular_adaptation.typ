@@ -66,36 +66,15 @@
 
 = Introduction
 
-Previous work @seyboldt2026preconditioninghamiltonianmontecarlo showed how
-minimizing a Fisher divergence can lead to improved linear preconditioners for
-Hamiltonian Monte Carlo (HMC) sampling. That work developed three classes of
-affine preconditioners targeting the Fisher objective, varying in complexity: 
-diagonal, dense, and "low-rank plus diagonal".
-Generalizations to nonlinear transformations are straightforward in principle: 
-we simply replace the linear transformation by a normalizing flow,
-for instance a coupling flow. While this does work to some extent, as the
-flow becomes more flexible --- i.e., complex in its parametrization ---, more warmup 
-draws are needed to fit it reasonably, and becomes more expensive to use. 
-An ideal flow is thus one which is flexible enough to capture the 
-geometries of the target distribution which cause HMC to struggle,
-while also being as structurally simple as possible. It turns out that the 
-difficult curvature in a model's posterior often arises from the dependence structure of a small 
-subset of its constituent parameters. This structure is deducible from the Hessian of the log density. 
-Specifically, the structural sparsity of the Hessian 
-encodes which model parameters are conditionally independent. 
-This dramatically reduces the minimum number of flow parameters required 
-for a successful preconditioning flow for a large class of models. We will 
-develop this framework first in the linear context and then generalize it 
-to nonlinear transformations.
+Previous work @seyboldt2026 showed how minimizing a Fisher divergence can lead to improved linear preconditioners for Hamiltonian Monte Carlo (HMC) sampling. That work developed three classes of
+affine preconditioners targeting the Fisher objective, varying in complexity: diagonal, dense, and "low-rank plus diagonal". Generalizations to nonlinear transformations are straightforward in principle: we simply replace the linear transformation by a normalizing flow, for instance a coupling flow. While this does work to some extent, as the flow becomes more flexible --- i.e., complex in its parametrization ---, more warmup draws are needed to fit it reasonably, and it becomes more expensive to use. An ideal flow is thus one which is flexible enough to capture the geometries of the target distribution which cause HMC to struggle, while also being as structurally simple as possible. It turns out that the difficult curvature in a model's posterior often arises from the dependence structure of a small subset of its constituent parameters. This structure is deducible from the Hessian of the log density. Specifically, the structural sparsity of the Hessian 
+encodes which model parameters are conditionally independent. This dramatically reduces the minimum number of flow parameters required for a successful preconditioning flow for a large class of models. We will develop this framework first in the linear context and then generalize it to nonlinear transformations.
 
 = Triangular linear maps
 Let's start by assuming a $d$-dimensional Gaussian distribution, with mean
-$mu$ and precision $Q := Sigma^(-1)$, over a vector of parameters $y = (y_1,...,y_d)^top$.
-The Gaussian precision matrix has a nice property that $Q_(i j) = 0$ when $y_i perp y_j | y_(-(i,j))$ (conditional independence). 
-It will be useful shortly to also represent our Gaussian as a graph $G$ with a set of nodes 
-$y_i$ and a set of edges $E(G)$ where $(i,j) in E(G)$ when $Q_(i j) != 0$.
+$mu$ and precision $Q := Sigma^(-1)$, over a vector of parameters $y = (y_1,...,y_d)^top$. The Gaussian precision matrix has a nice property that $Q_(i j) = 0$ when $y_i perp y_j | y_(-(i,j))$ (conditional independence). It will be useful shortly to also represent our Gaussian as a graph $G$ with a set of nodes $y_i$ and a set of edges $E(G)$ where $(i,j) in E(G)$ when $Q_(i j) != 0$.
 
-The standard target of preconditioning is a linear map $F^(-1)$ that transforms the posterior into a standard normal distribution. Any factorization $L^top L = Q$ gives a linear map $F(x) = L^(-1) x + mu$ whose inverse does this. By restricting $L$ to be lower triangular with a positive diagonal, the choice becomes unique, and $L^top L = Q$ is the (reversed) Cholesky factorization of $Q$. 
+The standard target of preconditioning is a linear map $F^(-1)$ that transforms the posterior into a standard normal distribution.#footnote[We write our desired map as an inverse following the framework in @seyboldt2026, where the target density $p_cal(T)$ is considered as the pushforward measure of a standard normal, $p_cal(A)$. We can then speak about the map between the eponymous spaces $F: cal(A) -> cal(T)$. HMC with the identity metric on $p_cal(A)$ is equivalent to HMC on $cal(T)$ with the metric pushed forward by $F$ (@seyboldt2026, Appendix B).] Any factorization $L^top L = Q$ gives a linear map $F(x) = L^(-1) x + mu$ whose inverse does this. By restricting $L$ to be lower triangular with a positive diagonal, the choice becomes unique, and $L^top L = Q$ is the (reversed) Cholesky factorization of $Q$. 
 
 We can write $L = D (I - B)$, with $D$ positive diagonal and
 $B$ strictly lower triangular, and read off our preconditioner $F^(-1)(y) = D (I - B) (y -
@@ -191,7 +170,7 @@ has the sparsest corresponding $L$. This is the problem treated by a well-develo
 
 We showed that the reverse-order Cholesky factor of the precision matrix of a Gaussian is a lower-triangular 
 linear function which preconditions it to have covariance $I$. Triangular 
-transport maps @ramgraber2026friendlyintroductiontriangulartransport generalize this
+transport maps @ramgraber2026 generalize this
 construction to arbitrary (within reason) posteriors and nonlinear maps. A triangular
 map is one of the form
 $
@@ -313,7 +292,7 @@ See @fig:conditioner.
 
 All learned parameters of the conditioners are regularized towards zero via their own ridge penalties added to the loss function, which we describe in the following section.
 
-@seyboldt2026preconditioninghamiltonianmontecarlo discusses the so-called "Chicken-and-Egg" problem of preconditioning MCMC: a good preconditioner requires good draws, but good draws require a good preconditioner. Similarly, the number of draws required to fit a preconditioner scales with the complexity of the preconditioner. We deal with this problem in a similar "bootstrapping" method as in @seyboldt2026preconditioninghamiltonianmontecarlo. We begin with a simple preconditioner, use this to get some reasonable draws, and gradually increase the complexity of the flow. The MLPs start with outputs close to zero. The first fits of a new flow fit only the sparse linear components of the conditioner, and later fits add the rest, starting from the identity in those directions.
+@seyboldt2026 discusses the so-called "Chicken-and-Egg" problem of preconditioning MCMC: a good preconditioner requires good draws, but good draws require a good preconditioner. Similarly, the number of draws required to fit a preconditioner scales with the complexity of the preconditioner. We deal with this problem in a similar "bootstrapping" method as in @seyboldt2026. We begin with a simple preconditioner, use this to get some reasonable draws, and gradually increase the complexity of the flow. The MLPs start with outputs close to zero. The first fits of a new flow fit only the sparse linear components of the conditioner, and later fits add the rest, starting from the identity in those directions.
 
 = Optimization
 
@@ -345,7 +324,7 @@ for $delta$, and sets $theta <- theta + delta$. Even for moderate problem sizes,
 The loss function itself already contains the Jacobian of $F$, so the gradients of the loss with respect to the parameters of $F$ use second order information. As the loss function also makes heavy use of ragged arrays, it is not well-suited to current autodiff frameworks like Jax. We used a combination of hand-written Jax code as reference and partially LLM-generated code for the derivatives in Rust.
 
 === Residual evaluation
-As mentioned earlier, the cost and parallelizability of $F$ depends heavily on the direction of evaluation: $F^(-1)$ can be evaluated fully in parallel, but $F$ is at least partially sequential in nature. The evaluation of the residuals @eq:resids involves both directions: to evaluate @scores we need to map the posterior draws from $cal(T)$ to $cal(A)$, and we also need to apply the transposed Jacobian of $F$ to the target scores $beta$ to get the scores $alpha$ on $cal(A)$. A naive evaluation of $J_F$ would require a pass through $F$. We instead compute the sparse Jacobian $J_(F^(-1))$ during the pass through $F^(-1)$ that is done to compute $x^((k))$. Since $J_F = J_(F^(-1))^(-1)$, we can compute $alpha$ in @scores as the solution to the sparse triangular system 
+As mentioned earlier, the cost and parallelizability of $F$ depends heavily on the direction of evaluation: $F^(-1)$ can be evaluated fully in parallel, but $F$ is at least partially sequential in nature. A naive evaluation of the residuals @eq:resids involves both directions: to evaluate @scores we need to map the posterior draws from $cal(T)$ to $cal(A)$, and we also need to apply the transposed Jacobian of $F$ to the target scores $beta$ to get the scores $alpha$ on $cal(A)$. To avoid a pass through $F$ for $J_F$, we instead compute the sparse Jacobian $J_(F^(-1))$ during the pass through $F^(-1)$ that is done to compute $x^((k))$. Since $J_F = J_(F^(-1))^(-1)$, we can compute $alpha$ in @scores as the solution to the sparse triangular system 
 $
 J_(F^(-1))^(top) alpha = beta - g.
 $
@@ -371,10 +350,14 @@ $
 $
 beginning with $i=1$.  
 
-= The sparsity structure
+= Determining Hessian sparsity structure
 
-todo Explain how we get the sparsity. structural program analysis for jax,
-hessian vector autodiff probes with bloom filter for stan.
+For compiled Stan models, we only have access to the Hessian through Hessian-vector products (HVPs). For models of sufficiently high dimension $d$, it is too expensive to compute $d$ different HVPs $H dot v_b$ where $H$ is $d times d$ and $v_b$ is $d times 1$. We instead search for nonzero entries with a kind of Bloom filter. Bloom filters allow for false positives but not for false negatives, which is what we want: detecting a nonzero entry where the entry is in fact 0 is mostly harmless, but it is potentially very problematic to assume a 0 where there is in fact a dependency.
+
+The default number of HVPs is $m = 32 ceil log_2 d ceil.r$
+They are done stochastically by generating vectors $v_i$ for $i in 1:m$ and computing $H v$. This returns a set of $m$ rows. Each resulting row $i$ has a set of candidate columns $J$, where $H_(i j)$ might be nonzero if $j in J$. Candidates $H_(i j)$ are discounted when $H_(j i)$ is not a candidate. The columns of $H$ are then colored such that no row contains candidates of the same color. (This is equivalent to a coloring of the column intersection graph.) Once each column is colored, we run one more HVP for each color, where $v$ is the vector where $v_j = 1$ if column $j$ is of that color, else 0. Since by construction each Hessian row has at most one candidate, each entry of the outputs of the second-round HVPs is a Hessian entry. Those which are zero can be identified explicitly.
+
+structural program analysis for jax
 
 == Typical sparsity patterns
 
@@ -391,7 +374,7 @@ We compare the triangular flow adaptation (`flow`) with `nutpie`'s default
 diagonal mass matrix adaptation (`diag`) on 24 models with 3 to 2907
 parameters: 23 from posteriordb and a stochastic volatility model written in
 PyMC. Most of them are the models we excluded from the evaluation of the linear
-preconditioners in @seyboldt2026preconditioninghamiltonianmontecarlo, because
+preconditioners in @seyboldt2026, because
 none of the samplers we compared there converged on them. We did not pick the
 models by how well the flow does on them, to avoid cherry-picking, and the set
 contains several models that no adaptation of a single map can fix, like
@@ -473,29 +456,22 @@ settings and 1102 here, and the UK drivers model with NUTS 58 and 737. With a
 single seed per configuration the numbers above should be read as orders of
 magnitude.
 
-todo: which models differ from the excluded set of the previous paper; number
-of posterior draws; does wall time include JAX compilation for the stochastic
-volatility model?
+todo: which models differ from the excluded set of the previous paper; number of posterior draws; does wall time include JAX compilation for the stochastic volatility model?
 
 = A modified Hamiltonian
 Instead of sampling the posterior $p_cal(T)$ on the target space $cal(T) =
-bb(R)^d$ directly, we pick a diffeomorphism $F: cal(A) -> cal(T)$ and run HMC on
-the adapted space $cal(A) = RR^d$, where the density is
+bb(R)^d$ directly, we pick a diffeomorphism $F: cal(A) -> cal(T)$ and run HMC on the adapted space $cal(A) = RR^d$, where the density is
 $
   p_cal(A)(x; F) = p_cal(T)(F(x)) abs(det J_F (x)).
 $
 
-Running HMC with the identity metric on $p_cal(A)$ is the same thing as running
-HMC on $cal(T)$ with the metric pushed forward by $F$ 
-(@seyboldt2026preconditioninghamiltonianmontecarlo, Appendix B),
+Running HMC with the identity metric on $p_cal(A)$ is the same thing as running HMC on $cal(T)$ with the metric pushed forward by $F$ 
+(@seyboldt2026, Appendix B),
 so choosing $F$ is choosing a position-independent mass matrix -- a flat
 Riemannian metric.
 
 If the adapted distribution $p_cal(A)$ is close to a standard normal $q =
-cal(N)(0, I)$, it makes sense to modify the leapfrog step to take advantage of
-this. Instead of splitting the Hamiltonian $H = K(p) + V(q)$, we split it into the
-Hamiltonian $H = H_q + H_(q p)$, where $H_q$ is the Hamiltonian of the standard
-normal distribution $q$, and $H_(q p)$ is a correction to recover $H$:
+cal(N)(0, I)$, it makes sense to modify the leapfrog step to take advantage of this. Instead of splitting the Hamiltonian $H = K(p) + V(q)$, we split it into the Hamiltonian $H = H_q + H_(q p)$, where $H_q$ is the Hamiltonian of the standard normal distribution $q$, and $H_(q p)$ is a correction to recover $H$:
 $
   H_q (x, rho) = 1/2 norm(x)^2 + 1/2 norm(rho)^2, quad
   H_(q p) (x, rho) = -log ((p_cal(A)(x)) / q(x)).
@@ -528,16 +504,7 @@ draws, and repeat the process. After warmup the preconditioner is fixed.
 
 Compared to minimizing KL divergence, which is the usual approach in mass matrix
 adaptation and variational inference, this has several advantages: it keeps the
-adapted distribution smoother, because it uses derivative information. We can
-also estimate it directly, without a missing constant, so that the estimated
-values are interpretable. Since we use the forward Fisher divergence, and
-compare to a standard normal, it also dominates the KL divergence: $D_F
-(p_cal(A) \| q) \/ 2 >= "KL" (p_cal(A), \| q)$ under mild regularity conditions
-on $p$. And last, we can use more information per draw. With the KL divergence
-we only use the draw in isolation, while the Fisher divergence also uses the
-score, which is available for free in HMC. With it, we are not bound by the
-Fisher-Rao lower bound, and can even get exact estimates in special cases, as we
-show in our previous paper @seyboldt2026preconditioninghamiltonianmontecarlo.
+adapted distribution smoother, because it uses derivative information. We can also estimate it directly, without a missing constant, so that the estimated values are interpretable. Since we use the forward Fisher divergence, and compare to a standard normal, it also dominates the KL divergence: $D_F(p_cal(A) \| q) \/ 2 >= "KL" (p_cal(A), \| q)$ under mild regularity conditions on $p$. And last, we can use more information per draw. With the KL divergence we only use the draw in isolation, while the Fisher divergence also uses the score, which is available for free in HMC. With it, we are not bound by the Fisher-Rao lower bound, and can even get exact estimates in special cases, as we show in our previous paper @seyboldt2026.
 
 #[
 #show figure.caption: set text(size: 8pt)
