@@ -61,41 +61,40 @@
 
 #align(center)[
   #title[Triangular transport adaptation in #text(size: 1em)[`nutpie`]]
-  #text(size: 12pt)[Adrian Seyboldt]
 ]
 
 = Introduction
 
-Previous work @seyboldt2026 showed how minimizing a Fisher divergence can lead to improved linear preconditioners for Hamiltonian Monte Carlo (HMC) sampling. That work developed three classes of
-affine preconditioners targeting the Fisher objective, varying in complexity: diagonal, dense, and "low-rank plus diagonal". Generalizations to nonlinear transformations are straightforward in principle: we simply replace the linear transformation by a normalizing flow, for instance a coupling flow. While this does work to some extent, as the flow becomes more flexible --- i.e., complex in its parametrization ---, more warmup draws are needed to fit it reasonably, and it becomes more expensive to use. An ideal flow is thus one which is flexible enough to capture the geometries of the target distribution which cause HMC to struggle, while also being as structurally simple as possible. It turns out that the difficult curvature in a model's posterior often arises from the dependence structure of a small subset of its constituent parameters. This structure is deducible from the Hessian of the log density. Specifically, the structural sparsity of the Hessian 
-encodes which model parameters are conditionally independent. This dramatically reduces the minimum number of flow parameters required for a successful preconditioning flow for a large class of models. We will develop this framework first in the linear context and then generalize it to nonlinear transformations.
+Previous work @seyboldt2026 showed how minimizing a Fisher divergence can lead to improved linear preconditioners for Hamiltonian Monte Carlo (HMC) sampling. That work developed three classes of affine preconditioners targeting the Fisher objective, varying in complexity: diagonal, dense, and "low-rank plus diagonal". Generalizations to nonlinear preconditioners are straightforward in principle: we simply replace the linear transformation by any function with a traceable Jacobian determinant. For instance, _normalizing flows_ are neural networks whose architecture is restricted so that every layer is a bijection with a closed-form inverse and the Jacobian determinants are easily calculable. While arbitrarily dropping in a normalizing flow can work to some extent, as the flow becomes more flexible --- i.e., complex in its parametrization ---, more warmup draws are needed to fit it reasonably. It also becomes more expensive to use. An ideal flow is thus one which is flexible enough to capture the geometries of the target distribution which cause HMC to struggle, while also being as structurally simple as possible. 
+
+It turns out that the difficult curvature in a model's posterior often arises from the dependence structure of a small subset of its constituent parameters. And, what's more, this structure is deducible from the Hessian of the model's log density function. Specifically, the structural sparsity of the Hessian encodes which model parameters are conditionally independent. If an entry of the Hessian $H_(i j) := (partial^2U) / (partial y_i partial y_j)$ of a negative log density $U(y):=-log p(y)$ is equal to 0, then this means that $U(y)=f(y_i, y_(-i j)) + g(y_j, y_(-i j))$ for some $f$ and $g$. $p(x)$ then factorizes as 
+$
+  p(y) prop e^(-f(y_i,...)) dot e^(-g(y_j,...))
+$ 
+which is the definition of conditional independence.
+
+In many models, the vast majority of entries in the Hessian are everywhere zero. Viewing our ideal preconditioner as a function which disentangles dependencies, this fact dramatically reduces the minimum number of flow parameters required for a successful preconditioning flow for a large class of models. We will develop this framework first in the context of linear maps and then generalize it to nonlinear transformations.
 
 = Triangular linear maps
 Let's start by assuming a $d$-dimensional Gaussian distribution, with mean
-$mu$ and precision $Q := Sigma^(-1)$, over a vector of parameters $y = (y_1,...,y_d)^top$. The Gaussian precision matrix has a nice property that $Q_(i j) = 0$ when $y_i perp y_j | y_(-(i,j))$ (conditional independence). It will be useful shortly to also represent our Gaussian as a graph $G$ with a set of nodes $y_i$ and a set of edges $E(G)$ where $(i,j) in E(G)$ when $Q_(i j) != 0$.
+$mu$ and precision $Q := Sigma^(-1)$, over a vector of parameters $y = (y_1,...,y_d)^top$. The Gaussian precision matrix has a nice property that $Q_(i j) = 0$ when $y_i perp y_j | y_(-(i,j))$ (conditional independence). It will be useful shortly to also represent our Gaussian as a graph $G$ with a set of nodes $y_i$ and a set of edges $E(G)$ where $(y_i,y_j) in E(G)$ when $Q_(i j) != 0$.
 
 The standard target of preconditioning is a linear map $F^(-1)$ that transforms the posterior into a standard normal distribution.#footnote[We write our desired map as an inverse following the framework in @seyboldt2026, where the target density $p_cal(T)$ is considered as the pushforward measure of a standard normal, $p_cal(A)$. We can then speak about the map between the eponymous spaces $F: cal(A) -> cal(T)$. HMC with the identity metric on $p_cal(A)$ is equivalent to HMC on $cal(T)$ with the metric pushed forward by $F$ (@seyboldt2026, Appendix B).] Any factorization $L^top L = Q$ gives a linear map $F(x) = L^(-1) x + mu$ whose inverse does this. By restricting $L$ to be lower triangular with a positive diagonal, the choice becomes unique, and $L^top L = Q$ is the (reversed) Cholesky factorization of $Q$. 
 
-We can write $L = D (I - B)$, with $D$ positive diagonal and
-$B$ strictly lower triangular, and read off our preconditioner $F^(-1)(y) = D (I - B) (y -
-mu)$ row by row: letting $"Affine"(sigma, nu)(y) := sigma y + nu$, we can evaluate $F^(-1)$
-at each entry of $y$ as
+We can write $L = D (I - B)$, with $D$ positive diagonal and $B$ strictly lower triangular, and read off our preconditioner $F^(-1)(y) = D (I - B) (y - mu)$ row by row: letting $"Affine"(sigma, nu)(y) := sigma y + nu$, we can evaluate $F^(-1)$ at each entry of $y$ as
 $
   F^(-1)(y)_i = "Affine"(sigma_i, nu_i)^(-1)(y_i), quad
   sigma_i = D_i^(-1), quad
   nu_i = mu_i + sum_(j < i) B_(i j) (y_j - mu_j).
 $<eq:affine-map>
-Note that the transformation of each successive entry is a linear combination of previous entries.
-Recall $F^(-1)$ transforms $y$ such that $F^(-1)(y)_i tilde cal(N) (0, 1)$. Thus $B_(i j)$ can be interpreted as a coefficient in the regression
+Note that the transformation of each successive entry is a linear combination of previous entries. Recall $F^(-1)$ transforms $y$ such that $F^(-1)(y)_i tilde cal(N) (0, 1)$. Thus $B_(i j)$ can be interpreted as a coefficient in the regression
 $
 y_i = sum_(j<i) B_(i j) y_j + epsilon, quad epsilon tilde cal(N)(0,D_i^(-1))
 $
-This interpretation plainly shows that $B_(i j)$ is zero exactly when $y_i perp y_j | (y_(< i) backslash y_j)$. If $B_(i j) != 0$, 
-then we say that the parameter $y_j$ is a _parent_ of parameter $y_i$. We denote 
-the set of parents of $y_i$ by
+This interpretation plainly shows that $B_(i j)$ is zero exactly when $y_i perp y_j | (y_(< i) backslash y_j)$. If $B_(i j) != 0$, then we say that the parameter $y_j$ is a _parent_ of parameter $y_i$. We denote the set of parents of $y_i$ by
 $
   P(i) := {j < i : B_(i j) != 0}.
-$<def:parents>
+$<def:parents> 
 Equivalently, this process calculates each marginal conditional density in the factorization
 $
 p(y_1,y_2,dots,y_d) = p(y_1)p(y_2|y_1)p(y_3|y_2,y_1)...p(y_d|y_(-d)).
@@ -122,7 +121,7 @@ If we keep going and integrate out $y_d, y_(d-1),
 dots, y_(i+1)$, we get the graph of the marginal of $y_1, dots, y_i$, and the nonzero
 edges from $y_i$ to $y_(< i)$ in its associated graph connect its parents:
 $
-  P(i) = {j < i : (i, j) in E(G) union "fill"},
+  P(i) = {j < i : (y_i, y_j) in E(G) union "fill"},
 $
 where _fill_ is the set of new edges introduced during the successive marginalization process. 
 This process is exactly what is known as the _symbolic_ phase of a
@@ -312,12 +311,11 @@ $
   g^((k)) = partial_y log abs(det J_(F^(-1))(y^((k))))
 $ <scores>
 
-
-The conditioner parameters of $F^(-1)$ can be optimized with first-order methods like Adam or L-BFGS, but these tend to stall long before attaining a good minimum. But we can make more use of the problem structure. Our loss function is the norm of the residual vector $r$, as measured in the Euclidean metric. (We use this metric since $p_(cal(A)) ~ cal(N)(0,I)$, and the standard normal defines the Hamiltonian on $cal(A)$.) By pulling this metric back along the map $phi.alt: theta -> r$, we obtain a natural metric $cal(J)^top cal(J)$ on $theta$-space, with $cal(J) = partial phi.alt$. This defines a natural gradient on $theta$-space. One step in the direction of this gradient is one iteration of the Gauss-Newton algorithm. We use the Levenberg-Marquardt (LM) algorithm, a Gauss-Newton variant. At each step, LM solves the linear system 
+The conditioner parameters of $F^(-1)$ can be optimized with first-order methods like Adam or L-BFGS, but these tend to stall long before attaining a good minimum. But we can make more use of the problem structure. Our loss function is the norm of the residual vector $r$, as measured in the Euclidean metric. (We use this metric since $p_(cal(A)) ~ cal(N)(0,I)$, and the standard normal defines the Hamiltonian on $cal(A)$.) By pulling this metric back along the map $phi.alt: theta -> r$, we obtain a natural metric $cal(J)^top cal(J)$ on $theta$-space, with $cal(J) = partial phi.alt = (partial r) / (partial theta)$. This defines a natural gradient on $theta$-space. One step in the direction of this gradient is one iteration of the Gauss-Newton algorithm. We use the Levenberg-Marquardt (LM) algorithm, a Gauss-Newton variant. At each step, LM solves the linear system 
 $
-(cal(J)^T cal(J) + lambda I) delta = -cal(J)^T r
+(cal(J)^T cal(J) + lambda D) delta = -cal(J)^T r
 $
-for $delta$, and sets $theta <- theta + delta$. Even for moderate problem sizes, $cal(J)^T cal(J)$ is too large to store, so we use the conjugate gradients method to solve this system. It also has a natural block structure, where all entries corresponding to conditioner parameters for one model variable form a block. These blocks are small enough to store, and we use them as block-Jacobi preconditioners for the conjugate gradient solve.
+for $delta$, and sets $theta <- theta + delta$. The damping term $lambda$ is initialized to 0.1 and updated. $D$ is set to the diagonal of $cal(J)^T cal(J)$. Even for moderate problem sizes, $cal(J)^T cal(J)$ is too large to store, so we use the conjugate gradients method to solve this system. It also has a natural block structure, where all entries corresponding to conditioner parameters for one model variable form a block. These blocks are small enough to store, and we use them as block-Jacobi preconditioners for the conjugate gradient solve.
 
 = Implementation
 
@@ -343,21 +341,16 @@ Takahashi's equations (@takahashi1973formation, @erisman1975computing) provide a
 $
 (J_(F^(-1)) Sigma)_(i j) = delta_i Sigma_(i j) + sum_(p in P(i))(J_(F^(-1)))_(i p) Sigma_(p j) = 1 / delta_i  (bb(1)[i = j])
 $<eq:takahashi>
-The first equality holds by the rules of matrix multiplication. Solving the second equality of @eq:takahashi for $Sigma_(i j)$ gives the recurrence
+The first equality holds by the rules of matrix multiplication. Solving the second equality for $Sigma_(i j)$ gives the recurrence
 $
   Sigma_(i q) = -1 / delta_i sum_(p in P(i)) (J_(F^(-1)))_(i p) Sigma_(p q) quad (q in P(i))\
   Sigma_(i i) = 1 / delta_i (1 / delta_i - sum_(p in P(i)) (J_(F^(-1)))_(i p) Sigma_(i p)),
 $
-beginning with $i=1$.  
+beginning with $i=1$. This trick makes the LM steps tractable.
 
-= Determining Hessian sparsity structure
+= Determining Hessian sparsity
 
-For compiled Stan models, we only have access to the Hessian through Hessian-vector products (HVPs). For models of sufficiently high dimension $d$, it is too expensive to compute $d$ different HVPs $H dot v_b$ where $H$ is $d times d$ and $v_b$ is $d times 1$. We instead search for nonzero entries with a kind of Bloom filter. Bloom filters allow for false positives but not for false negatives, which is what we want: detecting a nonzero entry where the entry is in fact 0 is mostly harmless, but it is potentially very problematic to assume a 0 where there is in fact a dependency.
-
-The default number of HVPs is $m = 32 ceil log_2 d ceil.r$
-They are done stochastically by generating vectors $v_i$ for $i in 1:m$ and computing $H v$. This returns a set of $m$ rows. Each resulting row $i$ has a set of candidate columns $J$, where $H_(i j)$ might be nonzero if $j in J$. Candidates $H_(i j)$ are discounted when $H_(j i)$ is not a candidate. The columns of $H$ are then colored such that no row contains candidates of the same color. (This is equivalent to a coloring of the column intersection graph.) Once each column is colored, we run one more HVP for each color, where $v$ is the vector where $v_j = 1$ if column $j$ is of that color, else 0. Since by construction each Hessian row has at most one candidate, each entry of the outputs of the second-round HVPs is a Hessian entry. Those which are zero can be identified explicitly.
-
-structural program analysis for jax
+For models with log density functions written in JAX (e.g., PyMC models compiled with `backend='jax'`), sparse Hessian computation is provided by the `asdex` library (@asdex) which detects sparsity using the `jaxpr` intermediate representation of the function. For Stan models, no such computational graph exists, therefore computing the Hessian directly requires $d$ Hessian-vector products (HVPs) for a model with $d$ parameters. This is prohibitively expensive when $d$ is large. We instead implement Bloom filter scheme of @hovland2026 by hand. The default number of HVPs is $m = 32 ceil log_2 d ceil.r$. They are done stochastically by generating vectors $v_i$ for $i in 1:m$ and computing $H v$. This returns a set of $m$ rows. Each resulting row $i$ has a set of candidate columns $J$, where $H_(i j)$ might be nonzero if $j in J$. Candidates $H_(i j)$ are discounted when $H_(j i)$ is not a candidate. The columns of $H$ are then colored such that no row contains candidates of the same color. (This is equivalent to a coloring of the column intersection graph.) Once each column is colored, we run one more HVP for each color, where $v$ is the vector where $v_j = 1$ if column $j$ is of that color, else 0. Since by construction each Hessian row has at most one candidate, each entry of the outputs of the second-round HVPs is a Hessian entry. Those which are zero can be identified explicitly.
 
 == Typical sparsity patterns
 
