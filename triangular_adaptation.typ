@@ -36,7 +36,6 @@
 #import "fill_figure.typ": fill-figure
 #import "bench_figure.typ": bench-figure
 #import "eight-schools.typ": eight-schools-model
-#import "eight-schools-expanded.typ": eight-schools-markov
 
 #let inner(x, y) = $lr(angle.l #x, #y angle.r)$
 
