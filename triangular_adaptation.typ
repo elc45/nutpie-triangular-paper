@@ -66,7 +66,7 @@
 
 Previous work @seyboldt2026 showed how minimizing a Fisher divergence can lead to improved linear preconditioners for Hamiltonian Monte Carlo (HMC) sampling. That work developed three classes of affine preconditioners targeting the Fisher objective, varying in complexity: diagonal, dense, and "low-rank plus diagonal". Generalizations to nonlinear preconditioners are straightforward in principle: we simply replace the linear transformation by any function with a traceable Jacobian determinant. For instance, _normalizing flows_ are neural networks whose architecture is restricted so that every layer is a bijection with a closed-form inverse and the Jacobian determinants are easily calculable. While arbitrarily dropping in a normalizing flow can work to some extent, as the flow becomes more flexible --- i.e., complex in its parametrization ---, more warmup draws are needed to fit it reasonably. It also becomes more expensive to use. An ideal flow is thus one which is flexible enough to capture the geometries of the target distribution which cause HMC to struggle, while also being as structurally simple as possible. 
 
-It turns out that the difficult curvature in a model's posterior often arises from the dependence structure of a small subset of its constituent parameters. And, what's more, this structure is deducible from the Hessian of the model's log density function. Specifically, the structural sparsity of the Hessian encodes which model parameters are conditionally independent. If an entry of the Hessian $H_(i j) := (partial^2U) / (partial y_i partial y_j)$ of a negative log density $U(y):=-log p(y)$ is equal to 0, then this means that $U(y)=f(y_i, y_(-i j)) + g(y_j, y_(-i j))$ for some $f$ and $g$. $p(x)$ then factorizes as 
+It turns out that the curvature in a model's posterior often arises from the dependence structure of a small subset of its constituent parameters. And, what's more, this structure is deducible from the Hessian of the model's log density function. Specifically, the structural sparsity of the Hessian encodes which model parameters are conditionally independent. If an entry of the Hessian $H_(i j) := (partial^2U) / (partial y_i partial y_j)$ of a negative log density $U(y):=-log p(y)$ is equal to 0, then this means that $U(y)=f(y_i, y_(-i j)) + g(y_j, y_(-i j))$ for some $f$ and $g$. $p(y)$ then factorizes as 
 $
   p(y) prop e^(-f(y_i,...)) dot e^(-g(y_j,...))
 $ 
@@ -88,7 +88,7 @@ $
 $<eq:affine-map>
 Note that the transformation of each successive entry is a linear combination of previous entries. Recall $F^(-1)$ transforms $y$ such that $F^(-1)(y)_i tilde cal(N) (0, 1)$. Thus $B_(i j)$ can be interpreted as a coefficient in the regression
 $
-y_i = sum_(j<i) B_(i j) y_j + epsilon, quad epsilon tilde cal(N)(0,D_i^(-1))
+y_i = mu_i + sum_(j<i) B_(i j) y_j + epsilon, quad epsilon tilde cal(N)(0,D_i^(-2))
 $
 This interpretation plainly shows that $B_(i j)$ is zero exactly when $y_i perp y_j | (y_(< i) backslash y_j)$. If $B_(i j) != 0$, then we say that the parameter $y_j$ is a _parent_ of parameter $y_i$. We denote the set of parents of $y_i$ by
 $
@@ -113,7 +113,7 @@ For two variables $y_z, y_w$, their marginal precision entry is
 $
  Q'_(z w) = Q_(z w) - Q_(z d) Q_(w d) \/ Q_(d d).
 $
-If either of $Q_(z d)$ or $Q_(w d)$ was zero, then the correction term $Q_(< d, d) Q_(d, < d) \/ Q_(d d)$ is zero and $Q'_(z w)=Q_(z w)$. 
+If either of $Q_(z d)$ or $Q_(w d)$ was zero, then the correction term $Q_(z d) Q_(w d) \/ Q_(d d)$ is zero and $Q'_(z w)=Q_(z w)$. 
 But if both are connected to $y_d$ in $G$, then $Q'_(z w)$ is nonzero and 
 thus $G'$ has an edge between $y_z$ and $y_w$.
 If we keep going and integrate out $y_d, y_(d-1),
@@ -130,10 +130,7 @@ $Q_(i j) = 0$ correspond to the fill.
 
 = Choosing the order
 
-If $Q$ is dense, then $L$ will have $d (d-1) \/ 2$ nonzero values, which, for 
-sufficiently large models, is too many entries for it to be computationally efficient to use at each MCMC draw. But let us consider the case in which $Q$ is sparse. We showed that a fixed $Q$ has a unique $L$. But the joint distribution of $y$ is invariant to the ordering of its constituent entries and, in fact, the number of nonzero values in $L$ is heavily dependent upon the choice of ordering of this factorization @eq:factorization. A Gaussian whose precision is represented by a star-shaped graph is the simplest 
-illustration of this phenomenon. This graph consists of a "hub" node 
-$h$ that is connected to "leaf" nodes $ell_1, dots, ell_k$, which are not connected to each other. If we factorize the joint distribution as 
+If $Q$ is dense, then $L$ will have $d (d+1) \/ 2$ nonzero values, which, for sufficiently large models, is too many entries for it to be computationally efficient to use at each MCMC draw. But let us consider the case in which $Q$ is sparse. We showed that a fixed $Q$ has a unique $L$. But the joint distribution of $y$ is invariant to the ordering of its constituent entries and, in fact, the number of nonzero values in $L$ is heavily dependent upon the choice of ordering of this factorization @eq:factorization. A Gaussian whose precision is represented by a star-shaped graph is the simplest illustration of this phenomenon. This graph consists of a "hub" node $h$ that is connected to "leaf" nodes $ell_1, dots, ell_k$, which are not connected to each other. If we factorize the joint distribution as 
 $
 p(h)p(ell_1 | h) dots p(ell_k | h),
 $
@@ -160,7 +157,7 @@ and we have $k (k-1) \/ 2$ extra non-zero entries in $L$.
 
 Since the joint distribution of $y$ is invariant to the ordering of its constituent entries, this permits us to seek an assignment of $(y_i, y_j, ...)$ to $(0,...,d)$ such that the factorization
 $
-p(y_0,y_1,dots,y_d) = p(y_i)p(y_j|y_i)p(y_k|y_j,y_i)...p(y_l|y_(-l))
+p(y_1,dots,y_d) = p(y_i)p(y_j|y_i)p(y_k|y_j,y_i)...p(y_l|y_(-l))
 $<eq:anyfactorization>
 has the sparsest corresponding $L$. This is the problem treated by a well-developed theory of sparse Cholesky factorizations. Algorithms computing standard "fill-reducing" orderings are provided in software libraries such as METIS and AMD (@metis, @amd).
 
@@ -176,20 +173,11 @@ $
 $
 where $P(i)$ are a set of indices $j < i$. The reverse Cholesky factor is the map 
 where $y_(P(i))$ are the parents $P(i)$ as defined in @def:parents, and $S_i$ is the map in @eq:affine-map.
-For any absolutely continuous density with a given variable order, imposing the constraint that $S_i$ be monotone in its first argument yields exactly one such transformation which maps that density to a standard normal distribution. Clearly, the number of parameters in the map is a function of $Sigma_i |P(i)|$.
+For any absolutely continuous density with a given variable order, imposing the constraint that $S_i$ be monotone in its first argument yields exactly one such transformation which maps that density to a standard normal distribution.#footnote[See @ramgraber2026 for a proof. The argument begins by observing that the CDF is the unique monotone function mapping a density of a scalar-valued random variable to the uniform distribution on [0,1]. A map from $pi$ to $eta$ is then the composition $F^(-1)_(eta) circle F_(pi)$, which is also monotone. Uniqueness follows from observing that using any other density besides the uniform does not change the resulting map.] Clearly, the number of parameters in the map is a function of $sum_i |P(i)|$.
 
-Similarly, the graph $G$ we used to represent multivariate Gaussian distributions in the 
-previous section also has a generalization to any probabilistic graphical model, 
-in what is known as the _Markov network_ of the model. The nodes of this graph 
-are the model parameters, and edges represent pairwise conditional dependence.
-The sparsity pattern of the Hessian corresponds exactly to the Markov network; 
-if an entry $(i, j)$ in the Hessian 
-of $log p_cal(T)$ has a nonzero entry anywhere in parameter space, then variables 
-$y_i$ and $y_j$ in the Markov network must be connected. The concept of fill also
-transfers directly: these are the edges that are added to the Markov network  during the process of 
-successive marginalization. (@3291125.3309628)
+Similarly, the graph $G$ we used to represent multivariate Gaussian distributions in the previous section also has a generalization to any probabilistic graphical model, in what is known as the _Markov network_ of the model. The nodes of this graph are the model parameters, and edges represent pairwise conditional dependence. The sparsity pattern of the Hessian corresponds exactly to the Markov network; if an entry $(i, j)$ in the Hessian of $log p_cal(T)$ has a nonzero entry anywhere in parameter space, then variables $y_i$ and $y_j$ in the Markov network must be connected. The concept of fill also transfers directly: these are the edges that are added to the Markov network  during the process of successive marginalization. (@3291125.3309628)
 
-Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature learns a triangular map $F^(-1): cal(T) -> cal(A)$ from the target measure to a standard normal. It uses the structural sparsity of the Hessian to derive a parameter ordering for $F^(-1)$ which requires the least number of map parameters. The sparsity pattern is determined from the Hessians at four randomly sampled points before any sampling.
+Motivated by the sparse Cholesky factorization literature, `nutpie`'s triangular transport feature learns a triangular map $F^(-1): cal(T) -> cal(A)$ from the target measure to a standard normal. It uses the structural sparsity of the Hessian to derive a parameter ordering for $F^(-1)$ which requires a small number of map parameters. The sparsity pattern is determined from the Hessians at four randomly sampled points before any sampling.
 
 Our star-graph example above motivates the principle that parameters that interact with 
 many others should come early in the factorization. Hierarchical scale parameters are a 
@@ -204,7 +192,7 @@ reason, `nutpie` supports overrides, that allow users to force important
 hyperparameters to come first in the elimination order, even if it increases
 fill-in.
 
-The parameter order also determines how sequential the forward map $F$ is. The inverse $F^(-1)$ is always fully parallelizable across variables; the entire vector $y$ is the input, so all its entries are available. But in evaluating $F$ itself, the computation of $y_i=F(x)_i$ requires $P(y_i)$. The _level_ of a parameter is 0 if it has no parents, and otherwise one more than the largest level among its parents. The number of levels a model has is the parallel depth of evaluating $F$. The Eight Schools model has three.
+The parameter order also determines how sequential the forward map $F$ is. The inverse $F^(-1)$ is always fully parallelizable across variables; the entire vector $y$ is the input, so all its entries are available. But in evaluating $F$ itself, the computation of $y_i=F(x)_i$ requires $y_P(i)$. The _level_ of a parameter is 0 if it has no parents, and otherwise one more than the largest level among its parents. The number of levels a model has is the parallel depth of evaluating $F$. The Eight Schools model has three.
 
 #[
 #show figure.caption: set text(size: 8pt)
@@ -225,7 +213,7 @@ We split $S_i$ into two parts: a
 scalar monotone function $T_i$, which we call the _transformer_, and a conditioner
 $C$ that computes the coefficients of $T$ from the parents of $y_i$:
 $
-  S_i (y_i, y_P(i)) = T(y_i; C (i, y_P(i))).
+  S_i (y_i, y_P(i)) = T(y_i; C_i (y_P(i)).
 $
 In `nutpie`'s flow architecture, $C$ is in fact the sum of several components $C_k$ whose outputs add
 together to give the transformer coefficients:
@@ -253,29 +241,22 @@ We can control the expressivity of the preconditioner by making choices about th
 With a conditioner that is expressive enough, `affine` can already capture a lot of structure, but long or asymmetric tails in the marginals of $y_i$ are often a problem. The sinh-arcsinh family adds skewness and tail-weight coefficients to alleviate this.  In the affine case, the transformer is an inverse affine map, and the conditioner is a linear function of the parents:
 $
   T_"aff" (y; m, s) = "Affine"(e^s, m)^(-1)(y) = e^(-s) (y - m), \
-  C(i, y_P(i)) = (m_i, s_i) = (mu_i + sum_(j in P(i)) B_(i j) (y_j - mu_j), -log d_i).
+  C_i (y_P(i)) = (m_i, s_i) = (mu_i + sum_(j in P(i)) B_(i j) (y_j - mu_j), -log d_i).
 $
 
-The coefficients $B$ of an optimal $T_"aff"$ would be the entries of the reversed-order Cholesky factor of the empirical precision.
+The coefficients $B$ of an optimal $T_"aff"$ would be the off-diagonal entries of the reversed-order Cholesky factor of the empirical precision.
 
-A single `sas` layer is a smooth, monotone map built by applying `asinh`,
-affinely changing its output, and applying `sinh` again. In the generative
-direction, from an adapted value $x$ to a target value $y$, it is
+A single `sas` layer is a smooth, monotone map built by applying `asinh`, affinely changing its output, and applying `sinh` again. In the generative direction --- from an adapted value $x$ to a target value $y$ --- it is
 $
-  T_"sas" (y; pi) := T(y; m, s, alpha, beta, nu) = m + 2 s / gamma sinh(gamma "asinh"((y - nu) / 2) + 2 log delta), \
+  T_"sas" (x; pi) := T(x; m, s, alpha, beta, nu) = m + 2 s / gamma sinh(gamma "asinh"((x - nu) / 2) + 2 log delta), \
   gamma = exp("asinh"(alpha)), quad delta = exp("asinh"(beta)), quad
   s = exp(kappa "asinh"(sigma / kappa)).
 $
-Here $m$ and $nu$ are output and input shifts, $s$ is a positive scale, $gamma$
-controls tail weight, and $delta$ controls skewness. $kappa$ is a fixed hyperparameter that prevents exponential blowup of the scale for large inputs. By default, $kappa = 3$. $T_"sas"$ is monotone in $y$, and setting all parameters to zero gives $T_"sas" (y) = y$. Stacking `sas` layers composes these monotone shape changes. 
+Here $m$ and $nu$ are output and input shifts, $s$ is a positive scale, $gamma$ controls tail weight, and $delta$ controls skewness. $kappa$ is a fixed hyperparameter that prevents exponential blowup of the scale for large inputs. By default, $kappa = 3$. $T_"sas"^(-1)$ is monotone in $y$, and setting all parameters to zero gives $T_"sas"^(-1)(y) = y$. Stacking `sas` layers composes these monotone shape changes. 
 
 Using `asymmetric_sas` allows the tail weight parameter $gamma$ to differ on either side of a center, while `tangent_sas` uses an alternative centered parameterization of the skew and tail weight.
 
-The conditioner $C$ computes $pi_i$ as a function of $y_i$ and $y_P(i)$. $C$ is a sum of 
-three terms: a constant, a linear function of $y_P(i)$, and a small 
-Multi-Layer Perceptron (MLP). The linear function can be split into location and scale "skip" layers,
-which bypass the MLP to directly add linear functions of $P(i)$ to $m_i$ and $s_i$, respectively.
-See @fig:conditioner. 
+The conditioner $C$ computes $pi_i$ as a function of $y_P(i)$. $C$ is a sum of three terms: a constant, a linear function of $y_P(i)$, and a small Multi-Layer Perceptron (MLP). The linear function can be split into location and scale "skip" layers, which bypass the MLP to directly add linear functions of $P(i)$ to $m_i$ and $s_i$, respectively. See @fig:conditioner. 
 
 #[
 #show figure.caption: set text(size: 8pt)
@@ -318,7 +299,7 @@ for $delta$, and sets $theta <- theta + delta$. The damping term $lambda$ is ini
 
 = Implementation
 
-The loss function itself already contains the Jacobian of $F$, so the gradients of the loss with respect to the parameters of $F$ use second order information. As the loss function also makes heavy use of ragged arrays, it is not well-suited to current autodiff frameworks like Jax. We used a combination of hand-written Jax code as reference and partially LLM-generated code for the derivatives in Rust.
+The loss function itself already contains the Jacobian of $F$, so the gradients of the loss with respect to the parameters of $F$ use second order information. As the loss function also makes heavy use of ragged arrays, it is not well-suited to current autodiff frameworks like JAX. We used a combination of hand-written JAX code as reference and partially LLM-generated code for the derivatives in Rust.
 
 === Residual evaluation
 As mentioned earlier, the cost and parallelizability of $F$ depends heavily on the direction of evaluation: $F^(-1)$ can be evaluated fully in parallel, but $F$ is at least partially sequential in nature. A naive evaluation of the residuals @eq:resids involves both directions: to evaluate @scores we need to map the posterior draws from $cal(T)$ to $cal(A)$, and we also need to apply the transposed Jacobian of $F$ to the target scores $beta$ to get the scores $alpha$ on $cal(A)$. To avoid a pass through $F$ for $J_F$, we instead compute the sparse Jacobian $J_(F^(-1))$ during the pass through $F^(-1)$ that is done to compute $x^((k))$. Since $J_F = J_(F^(-1))^(-1)$, we can compute $alpha$ in @scores as the solution to the sparse triangular system 
@@ -448,7 +429,7 @@ settings and 1102 here, and the UK drivers model with NUTS 58 and 737. With a
 single seed per configuration the numbers above should be read as orders of
 magnitude.
 
-todo: which models differ from the excluded set of the previous paper; number of posterior draws; does wall time include JAX compilation for the stochastic volatility model?
+todo: which models differ from the excluded set of the previous paper; number of posterior draws; does wall time include Jax compilation for the stochastic volatility model?
 
 = A modified Hamiltonian
 Instead of sampling the posterior $p_cal(T)$ on the target space $cal(T) =
@@ -496,7 +477,7 @@ draws, and repeat the process. After warmup the preconditioner is fixed.
 
 Compared to minimizing KL divergence, which is the usual approach in mass matrix
 adaptation and variational inference, this has several advantages: it keeps the
-adapted distribution smoother, because it uses derivative information. We can also estimate it directly, without a missing constant, so that the estimated values are interpretable. Since we use the forward Fisher divergence, and compare to a standard normal, it also dominates the KL divergence: $D_F(p_cal(A) \| q) \/ 2 >= "KL" (p_cal(A), \| q)$ under mild regularity conditions on $p$. And last, we can use more information per draw. With the KL divergence we only use the draw in isolation, while the Fisher divergence also uses the score, which is available for free in HMC. With it, we are not bound by the Fisher-Rao lower bound, and can even get exact estimates in special cases, as we show in our previous paper @seyboldt2026.
+adapted distribution smoother, because it uses derivative information. We can also estimate it directly, without a missing constant, so that the estimated values are interpretable. Since we use the forward Fisher divergence, and compare to a standard normal, it also dominates the KL divergence: $D_F (p_cal(A) \| q) \/ 2 >= "KL"(p_(cal(A)) \| q)$ under mild regularity conditions on $p$. And last, we can use more information per draw. With the KL divergence we only use the draw in isolation, while the Fisher divergence also uses the score, which is available for free in HMC. With it, we are not bound by the Cramér-Rao lower bound, and can even get exact estimates in special cases, as we show in our previous paper @seyboldt2026.
 
 #[
 #show figure.caption: set text(size: 8pt)
